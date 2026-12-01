@@ -1,5 +1,6 @@
-"""The shared cases: scripts and what they give, the same files in
-termish-ts (``tests/cases/``), so both terminals behave alike.
+"""The shared cases: scripts and what they give, read from the
+repository's ``cases/`` by both packages' runners, so both terminals
+behave alike.
 
 A case's ``stdout`` (or ``stdoutRegex``, searched) is what the script
 wrote, the partial output when it failed; ``error`` is a substring of
@@ -21,7 +22,7 @@ from termish.fs import MemoryFS
 from termish.interpreter import execute_script
 from termish.parser import ParseError, to_script
 
-CASES_DIR = Path(__file__).parent / "cases"
+CASES_DIR = Path(__file__).parents[2] / "cases"
 
 
 def _load() -> list[tuple[str, dict]]:
