@@ -121,7 +121,16 @@ def ls(ctx: CommandContext) -> CommandResult | None:
             prefix = "/" if path == "/" else path.rstrip("/") + "/"
 
             def entry(item: Any) -> str:
-                rel = item.path[len(prefix) :] if item.path.startswith(prefix) else None
+                # A filesystem may list "." as `sub/f` or `./sub/f`; both
+                # keep the path below the listed directory, as -R needs.
+                if path in (".", "./"):
+                    rel = item.path[2:] if item.path.startswith("./") else item.path
+                else:
+                    rel = (
+                        item.path[len(prefix) :]
+                        if item.path.startswith(prefix)
+                        else None
+                    )
                 name = rel if rel else item.name
                 return name + ("/" if parsed.classify and item.is_dir else "")
 

@@ -217,6 +217,15 @@ class TestHeadTailBytes:
 
 
 class TestLsFlags:
+    def test_ls_recursive_detailed_keeps_nested_paths_under_dot(self, fs):
+        """A filesystem may list "." as `sub/file`, without `./`; -R with
+        a detailed flag still names nested entries by their path."""
+        fs.makedirs("/w/sub", exist_ok=True)
+        fs.write("/w/a", b"y\n")
+        fs.write("/w/sub/file", b"x\n")
+        for script in ("cd /w; ls -R -F", "cd /w; ls -R -F .", "cd /w; ls -R -F ./"):
+            assert execute(script, fs) == "a\nsub/\nsub/file\n"
+
     def test_ls_human_readable(self, fs):
         fs.write("/big.txt", b"x" * 2048)
         out = execute_script(to_script("ls -lh /big.txt"), fs)
