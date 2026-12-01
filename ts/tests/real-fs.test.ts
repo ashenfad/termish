@@ -158,6 +158,20 @@ describe('RealFS — links leading outside the root', () => {
     await expect(fs.list('/up')).rejects.toMatchObject({ code: 'EACCES' })
   })
 
+  it('refuses a link that climbs out of a missing directory to another link', async () => {
+    const { fs, root, outside } = await setup()
+    await fsp.symlink(`missing${nodePath.sep}..${nodePath.sep}out`, nodePath.join(root, 'escape'))
+    const y = new TextEncoder().encode('y')
+    await expect(fs.read('/escape/secret.txt')).rejects.toMatchObject({ code: 'EACCES' })
+    await expect(fs.write('/escape/new.txt', y)).rejects.toMatchObject({ code: 'EACCES' })
+    await expect(fs.mkdir('/escape/d', { parents: true })).rejects.toMatchObject({
+      code: 'EACCES',
+    })
+    await expect(fs.list('/escape')).rejects.toMatchObject({ code: 'EACCES' })
+    await expect(fsp.stat(nodePath.join(outside, 'new.txt'))).rejects.toThrow()
+    await expect(fsp.stat(nodePath.join(outside, 'd'))).rejects.toThrow()
+  })
+
   it('never makes a directory where a dangling link points', async () => {
     const { fs, root } = await setup()
     await fsp.symlink('in/missing', nodePath.join(root, 'inner-dangling'))
