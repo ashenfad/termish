@@ -270,12 +270,18 @@ def _convert(spec: _Spec, next_arg, notes: _Notes) -> str:
                 raise _StopOutput(_pad(stop.text[:precision], width, flags, False))
         body = text if precision is None else text[:precision]
     elif conv == "q":
+        # Precision cuts the quoted text, as bash's does (`%.2q` of
+        # `a b` is `a\`).
         body = _shell_quote(arg or "")
+        if precision is not None:
+            body = body[:precision]
     elif conv == "c":
         # An empty or missing argument is a NUL byte, as in bash.
         body = (arg or "\0")[:1]
     elif conv in "diuoxX":
-        body = _format_int(_parse_int(arg, notes), conv, flags, precision)
+        body = _format_int(
+            _parse_int(arg, notes, unsigned=conv not in "di"), conv, flags, precision
+        )
         zero_pad_ok = precision is None
     else:
         x = _parse_float(arg, notes)
@@ -307,10 +313,12 @@ def _check_rest(arg: str, rest: str, notes: _Notes) -> None:
         notes.errors.append(f"printf: {arg}: invalid number")
 
 
-def _parse_int(arg: str | None, notes: _Notes) -> int:
+def _parse_int(arg: str | None, notes: _Notes, unsigned: bool = False) -> int:
     """An argument as a 64-bit integer: decimal, ``0x`` hex, leading-zero
     octal, or ``'c`` for a character's code. What follows a valid prefix
-    is an error (the prefix is used); out of range is clamped."""
+    is an error (the prefix is used); out of range is clamped, with a
+    warning. ``unsigned`` reads it as ``u o x X`` do, as bash's
+    strtoumax: up to 2^64 - 1, and a negative one wrapped modulo 2^64."""
     if not arg:  # missing, or empty: 0, as bash takes it
         return 0
     if arg[:1] in ("'", '"'):
@@ -327,6 +335,13 @@ def _parse_int(arg: str | None, notes: _Notes) -> int:
         magnitude = int(digits[1:], 8)
     else:
         magnitude = int(digits)
+    if unsigned:
+        if magnitude > _UINT64 - 1:
+            notes.warnings.append(
+                f"printf: warning: {arg}: Numerical result out of range"
+            )
+            return _UINT64 - 1
+        return (_UINT64 - magnitude) % _UINT64 if m.group(1) == "-" else magnitude
     n = -magnitude if m.group(1) == "-" else magnitude
     if n > _INT64_MAX or n < _INT64_MIN:
         notes.warnings.append(f"printf: warning: {arg}: Numerical result out of range")
