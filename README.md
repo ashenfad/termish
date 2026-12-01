@@ -4,6 +4,8 @@ Virtual terminal with shell-like commands over a pluggable filesystem.
 
 Parses and executes shell scripts (pipelines, redirects, semicolons) against any object that implements the `FileSystem` protocol. Zero runtime dependencies. Pure Python.
 
+A TypeScript port over an async `FileSystem`, [`@agex-ts/termish`](https://github.com/ashenfad/termish/tree/main/ts), lives in this repository too; both run the same shared cases.
+
 ## Features
 
 - **Shell parser** -- pipes, redirects (`>`, `>>`, `<`, `2>`, `2>>`, `2>&1`), heredocs (`<<EOF`), semicolons, quoted strings, line continuation
