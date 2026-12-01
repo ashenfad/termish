@@ -304,10 +304,11 @@ export class RealFS implements FileSystem {
       try {
         s = await fsp.lstat(next)
       } catch {
-        // Nothing exists here, so nothing below it is a link: the rest
-        // joins as written.
-        current = hostPath.join(next, ...pending)
-        break
+        // Nothing exists here. Walk on as if it were the directory a
+        // mkdir -p would make: a later `..` can climb back out of it to
+        // a link, which must still be followed and checked.
+        current = next
+        continue
       }
       if (s.isSymbolicLink() && (followLast || pending.length > 0)) {
         if (++hops > MAX_LINK_HOPS) {
