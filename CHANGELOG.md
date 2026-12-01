@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+- **The TypeScript conformance kit checks rename collisions and `mkdir` with `parents` through a file.** An adapter must refuse them and leave both sides untouched.
+
+### Fixed
+- **TypeScript `RealFS` refuses links that lead outside its root.** Paths resolve one component at a time and are refused with `EACCES` when they land outside; `remove` and `rename` act on a link itself.
+- **TypeScript `RealFS` can be rooted at `/` or at a Windows path** (`C:\work`).
+- **TypeScript `KvgitFS` refuses `mkdir -p` through a file and colliding directory renames** (`ENOTDIR`, `ENOTEMPTY`, `EINVAL`, and `EISDIR` for a file onto a directory), as `MemoryFS` does.
+
 ## [0.2.5] - 2026-10-22
 
 ### Added

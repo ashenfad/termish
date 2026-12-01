@@ -287,6 +287,50 @@ export const fsConformanceCases: readonly FsConformanceCase[] = Object.freeze([
     expectText('rename', 'grandchildren move too', await fs.read('/new/sub/inner'), 'inner')
     expectEqual('rename', 'subdirectories move too', await fs.isDir('/new/sub'), true)
   }),
+  check('rename', 'a directory replaces an empty directory', async (fs) => {
+    await fs.mkdir('/src', { parents: true })
+    await fs.write('/src/f', bytes('1'))
+    await fs.mkdir('/dst', { parents: true })
+    await fs.rename('/src', '/dst')
+    expectEqual('rename', 'the source is gone', await fs.exists('/src'), false)
+    expectText('rename', 'the contents are under the destination', await fs.read('/dst/f'), '1')
+  }),
+  check('rename', 'refuses a collision and leaves both sides as they were', async (fs) => {
+    await fs.mkdir('/src/sub', { parents: true })
+    await fs.write('/src/f', bytes('1'))
+    await fs.write('/file', bytes('x'))
+    await fs.mkdir('/full', { parents: true })
+    await fs.write('/full/keep', bytes('k'))
+    await expectRejects(
+      'rename',
+      'a directory onto a file',
+      () => fs.rename('/src', '/file'),
+      'ENOTDIR',
+    )
+    await expectRejects(
+      'rename',
+      'a directory onto a non-empty directory',
+      () => fs.rename('/src', '/full'),
+      'ENOTEMPTY',
+    )
+    await expectRejects(
+      'rename',
+      'a directory into itself',
+      () => fs.rename('/src', '/src/sub/inner'),
+      'EINVAL',
+    )
+    await expectRejects(
+      'rename',
+      'a file onto a directory',
+      () => fs.rename('/file', '/full'),
+      'EISDIR',
+    )
+    expectText('rename', 'the source directory keeps its files', await fs.read('/src/f'), '1')
+    expectEqual('rename', 'and its subdirectories', await fs.isDir('/src/sub'), true)
+    expectEqual('rename', 'the file is still a file', await fs.isFile('/file'), true)
+    expectEqual('rename', 'nothing was put under the file', await fs.isDir('/file'), false)
+    expectEqual('rename', 'the full directory is untouched', await fs.list('/full'), ['keep'])
+  }),
   check('rename', 'rename on a missing source throws', async (fs) => {
     await expectRejects('rename', 'moving a path that does not exist', () =>
       fs.rename('/nope', '/new'),
@@ -397,6 +441,13 @@ export const fsConformanceCases: readonly FsConformanceCase[] = Object.freeze([
       await expectRejects('write', 'under a file', () => fs.write('/file/child', y), 'ENOTDIR')
       await expectRejects('write', 'deep under a file', () => fs.write('/file/a/b', y), 'ENOTDIR')
       await expectRejects('mkdir', 'under a file', () => fs.mkdir('/file/sub'), 'ENOTDIR')
+      await expectRejects(
+        'mkdir',
+        'with parents, through a file',
+        () => fs.mkdir('/file/a/b', { parents: true }),
+        'ENOTDIR',
+      )
+      expectEqual('mkdir', 'the file did not become a directory', await fs.isDir('/file'), false)
       await expectRejects(
         'rename',
         'onto a path under a file',

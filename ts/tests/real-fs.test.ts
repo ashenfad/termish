@@ -82,3 +82,115 @@ describe('RealFS — globbing over symbolic links', () => {
     expect((await execute('echo a/**/*.txt', fs)).trim()).toBe('a/sub/x.txt')
   })
 })
+
+describe('RealFS — links leading outside the root', () => {
+  async function setup(): Promise<{ fs: RealFS; root: string; outside: string }> {
+    const root = await makeRoot()
+    const outside = await makeRoot()
+    await fsp.writeFile(nodePath.join(outside, 'secret.txt'), 'secret')
+    await fsp.symlink(outside, nodePath.join(root, 'out'))
+    await fsp.symlink(nodePath.join(outside, 'secret.txt'), nodePath.join(root, 'secret-link'))
+    await fsp.symlink(nodePath.join(outside, 'new.txt'), nodePath.join(root, 'dangling'))
+    await fsp.mkdir(nodePath.join(root, 'in'))
+    await fsp.writeFile(nodePath.join(root, 'in', 'ok.txt'), 'ok')
+    await fsp.symlink('in', nodePath.join(root, 'in-link'))
+    await fsp.symlink(nodePath.join('in', 'ok.txt'), nodePath.join(root, 'ok-link'))
+    return { fs: new RealFS({ root }), root, outside }
+  }
+
+  it('refuses reads, stats and listings through them with EACCES', async () => {
+    const { fs } = await setup()
+    await expect(fs.read('/out/secret.txt')).rejects.toMatchObject({ code: 'EACCES' })
+    await expect(fs.read('/secret-link')).rejects.toMatchObject({ code: 'EACCES' })
+    await expect(fs.stat('/out/secret.txt')).rejects.toMatchObject({ code: 'EACCES' })
+    await expect(fs.list('/out')).rejects.toMatchObject({ code: 'EACCES' })
+    await expect(fs.chdir('/out')).rejects.toMatchObject({ code: 'EACCES' })
+    expect(await fs.exists('/out/secret.txt')).toBe(false)
+    expect(await fs.isDir('/out')).toBe(false)
+  })
+
+  it('refuses writes through them, a dangling link included', async () => {
+    const { fs, outside } = await setup()
+    const y = new TextEncoder().encode('y')
+    await expect(fs.write('/out/secret.txt', y)).rejects.toMatchObject({ code: 'EACCES' })
+    await expect(fs.write('/out/new.txt', y)).rejects.toMatchObject({ code: 'EACCES' })
+    await expect(fs.write('/dangling', y)).rejects.toMatchObject({ code: 'EACCES' })
+    await expect(fs.mkdir('/out/d', { parents: true })).rejects.toMatchObject({ code: 'EACCES' })
+    expect(await fsp.readFile(nodePath.join(outside, 'secret.txt'), 'utf8')).toBe('secret')
+    await expect(fsp.stat(nodePath.join(outside, 'new.txt'))).rejects.toThrow()
+    await expect(fsp.stat(nodePath.join(outside, 'd'))).rejects.toThrow()
+  })
+
+  it('removes and renames a link itself, never its target', async () => {
+    const { fs, root, outside } = await setup()
+    expect(await fs.isSymlink('/secret-link')).toBe(true)
+    await fs.rename('/secret-link', '/moved-link')
+    expect((await fsp.lstat(nodePath.join(root, 'moved-link'))).isSymbolicLink()).toBe(true)
+    await fs.remove('/moved-link')
+    await fs.remove('/out')
+    expect(await fsp.readFile(nodePath.join(outside, 'secret.txt'), 'utf8')).toBe('secret')
+    expect(await fs.exists('/out')).toBe(false)
+  })
+
+  it('lists a link that leads out as itself, without its target', async () => {
+    const { fs } = await setup()
+    const got = await fs.listDetailed('/')
+    const out = got.find((e) => e.name === 'out')
+    expect(out?.isDir).toBe(false)
+    const okLink = got.find((e) => e.name === 'ok-link')
+    expect(okLink?.size).toBe(2)
+    expect(got.find((e) => e.name === 'in-link')?.isDir).toBe(true)
+  })
+
+  it('follows links that stay inside', async () => {
+    const { fs } = await setup()
+    expect(new TextDecoder().decode(await fs.read('/ok-link'))).toBe('ok')
+    expect(new TextDecoder().decode(await fs.read('/in-link/ok.txt'))).toBe('ok')
+    await fs.write('/in-link/new.txt', new TextEncoder().encode('n'))
+    expect(await fs.isFile('/in/new.txt')).toBe(true)
+    expect(await fs.list('/in-link')).toEqual(['new.txt', 'ok.txt'])
+  })
+
+  it('refuses a link that leaves and comes back through ..', async () => {
+    const { fs, root } = await setup()
+    // `out/..` is the outside directory's parent, not the root.
+    await fsp.symlink(`out${nodePath.sep}..`, nodePath.join(root, 'up'))
+    await expect(fs.list('/up')).rejects.toMatchObject({ code: 'EACCES' })
+  })
+
+  it('never makes a directory where a dangling link points', async () => {
+    const { fs, root } = await setup()
+    await fsp.symlink('in/missing', nodePath.join(root, 'inner-dangling'))
+    await expect(fs.mkdir('/inner-dangling')).rejects.toMatchObject({ code: 'EEXIST' })
+    await expect(
+      fs.mkdir('/inner-dangling', { parents: true, existOk: true }),
+    ).rejects.toMatchObject({ code: 'EEXIST' })
+    await expect(fs.mkdir('/inner-dangling/b', { parents: true })).rejects.toMatchObject({
+      code: 'ENOENT',
+    })
+    await expect(fsp.lstat(nodePath.join(root, 'in', 'missing'))).rejects.toThrow()
+    expect((await fsp.lstat(nodePath.join(root, 'inner-dangling'))).isSymbolicLink()).toBe(true)
+  })
+
+  it('gives up on a link loop', async () => {
+    const { fs, root } = await setup()
+    await fsp.symlink('loop-b', nodePath.join(root, 'loop-a'))
+    await fsp.symlink('loop-a', nodePath.join(root, 'loop-b'))
+    await expect(fs.read('/loop-a')).rejects.toMatchObject({ code: 'EINVAL' })
+  })
+})
+
+describe('RealFS — the filesystem root as the root', () => {
+  it('reaches paths below /', async () => {
+    const dir = await fsp.realpath(await makeRoot())
+    await fsp.writeFile(nodePath.join(dir, 'f.txt'), 'hi')
+    const fs = new RealFS({ root: nodePath.parse(dir).root })
+    const virtual = dir
+      .split(nodePath.sep)
+      .join('/')
+      .replace(/^[A-Za-z]:/, '')
+    expect(await fs.isDir(virtual)).toBe(true)
+    expect(new TextDecoder().decode(await fs.read(`${virtual}/f.txt`))).toBe('hi')
+    expect(await fs.list(virtual)).toEqual(['f.txt'])
+  })
+})

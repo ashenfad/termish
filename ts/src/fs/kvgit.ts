@@ -275,11 +275,18 @@ export class KvgitFS implements FileSystem {
       throw new FsError('EEXIST', path)
     }
     if (opts.parents) {
+      // A file on the way can't become a directory as well: check every
+      // prefix before creating any of them.
       const segments = abs.split('/').filter((s) => s !== '')
+      const prefixes: string[] = []
       let prefix = ''
       for (const seg of segments) {
         prefix = `${prefix}/${seg}`
-        if (!(await this.#dirExists(prefix))) this.#addDir(prefix)
+        if ((await this.#getFile(prefix)) !== undefined) throw new FsError('ENOTDIR', path)
+        prefixes.push(prefix)
+      }
+      for (const p of prefixes) {
+        if (!(await this.#dirExists(p))) this.#addDir(p)
       }
     } else {
       if (!(await this.#dirExists(dirname(abs)))) {
@@ -320,6 +327,7 @@ export class KvgitFS implements FileSystem {
 
     const srcFile = await this.#getFile(absSrc)
     if (srcFile !== undefined) {
+      if (await this.#dirExists(absDst)) throw new FsError('EISDIR', dst)
       if (!(await this.#dirExists(dirname(absDst)))) {
         throw await missingParent(dirname(absDst), this)
       }
@@ -330,6 +338,19 @@ export class KvgitFS implements FileSystem {
 
     if (await this.#dirExists(absSrc)) {
       const srcPrefix = `${absSrc}/`
+      // Every check comes before the first key moves, so a refused
+      // rename leaves both trees as they were.
+      if ((await this.#getFile(absDst)) !== undefined) throw new FsError('ENOTDIR', dst)
+      if (absDst.startsWith(srcPrefix)) {
+        throw new FsError('EINVAL', dst, 'Cannot move a directory into itself')
+      }
+      if (await this.#dirExists(absDst)) {
+        // An empty directory is replaced; its own record goes with it.
+        if (await this.#dirHasChildren(absDst)) throw new FsError('ENOTEMPTY', dst)
+        await this.#wt.delete(`d:${absDst}`)
+      } else if (!(await this.#dirExists(dirname(absDst)))) {
+        throw await missingParent(dirname(absDst), this)
+      }
       // Materialize the matching keys up front. Awaiting `worktree.get()`
       // mid-iteration over `worktree.keys()` can let an IndexedDB-backed
       // store auto-commit its read cursor between awaits — pulling the
