@@ -814,11 +814,18 @@ export const find: CommandHandler = async (ctx: CommandContext) => {
   if (predicateTokens.includes('-delete')) depthFirst = true
 
   for (const start of starts) {
-    const walk = await walkFrom(ctx.fs, start, maxdepth)
-    if (walk === null) {
+    const found = await walkFrom(ctx.fs, start, maxdepth)
+    if (found === null) {
       report.stderr.push(`find: '${start}': No such file or directory`)
       report.failed = true
       continue
+    }
+    const { walk, error } = found
+    // A directory that couldn't be listed is reported, and find fails,
+    // rather than passing off what it reached as the whole tree.
+    if (error !== undefined) {
+      report.stderr.push(`find: '${start}': ${describeError(error)}`)
+      report.failed = true
     }
     // Pre-order lists a directory before its contents; reversed, every
     // directory comes after them.
@@ -848,13 +855,14 @@ export const find: CommandHandler = async (ctx: CommandContext) => {
 }
 
 /** A starting point and everything below it, in pre-order, each with
- *  its depth (the start is 0), named from the start as typed; `null`
- *  when the start doesn't exist. */
+ *  its depth (the start is 0), named from the start as typed, and what
+ *  went wrong listing it, if anything; `null` when the start doesn't
+ *  exist. */
 async function walkFrom(
   fs: FileSystem,
   start: string,
   maxdepth: number | null,
-): Promise<Array<[FileInfo, number]> | null> {
+): Promise<{ walk: Array<[FileInfo, number]>; error?: unknown } | null> {
   const isDir = await fs.isDir(start)
   if (!isDir && !(await fs.exists(start))) return null
   let meta: { size: number; createdAt: string; modifiedAt: string }
@@ -878,12 +886,12 @@ async function walkFrom(
       0,
     ],
   ]
-  if (!isDir || maxdepth === 0) return out
+  if (!isDir || maxdepth === 0) return { walk: out }
   let children: FileInfo[]
   try {
     children = await fs.listDetailed(start, { recursive: true })
-  } catch {
-    return out
+  } catch (error) {
+    return { walk: out, error }
   }
   const prefix = trimmed === '/' ? '/' : `${trimmed}/`
   for (const child of children) {
@@ -892,7 +900,7 @@ async function walkFrom(
     const rel = child.path.startsWith(prefix) ? child.path.slice(prefix.length) : child.name
     out.push([child, rel.split('/').length])
   }
-  return out
+  return { walk: out }
 }
 
 function describeError(e: unknown): string {
