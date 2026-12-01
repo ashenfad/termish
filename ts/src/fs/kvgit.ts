@@ -323,6 +323,11 @@ export class KvgitFS implements FileSystem {
   async rename(src: string, dst: string): Promise<void> {
     const absSrc = resolve(src, this.#cwd)
     const absDst = resolve(dst, this.#cwd)
+    // The root can't move: everything, the destination included, is
+    // inside it.
+    if (absSrc === '/' && absDst !== '/') {
+      throw new FsError('EINVAL', dst, 'Cannot move a directory into itself')
+    }
     if (absSrc === absDst) return
 
     const srcFile = await this.#getFile(absSrc)

@@ -295,6 +295,13 @@ export const fsConformanceCases: readonly FsConformanceCase[] = Object.freeze([
     expectEqual('rename', 'the source is gone', await fs.exists('/src'), false)
     expectText('rename', 'the contents are under the destination', await fs.read('/dst/f'), '1')
   }),
+  check('rename', 'refuses to move the root', async (fs) => {
+    await fs.mkdir('/empty', { parents: true })
+    await fs.write('/f', bytes('1'))
+    await expectRejects('rename', 'the root into a child', () => fs.rename('/', '/empty'), 'EINVAL')
+    expectEqual('rename', 'the destination is untouched', await fs.isDir('/empty'), true)
+    expectText('rename', 'the root keeps its files', await fs.read('/f'), '1')
+  }),
   check('rename', 'refuses a collision and leaves both sides as they were', async (fs) => {
     await fs.mkdir('/src/sub', { parents: true })
     await fs.write('/src/f', bytes('1'))
