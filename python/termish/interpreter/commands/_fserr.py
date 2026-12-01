@@ -16,3 +16,16 @@ def fs_error_text(e: OSError) -> str:
         if isinstance(e, kind):
             return text
     return e.strerror or str(e)
+
+
+def error_text(e: BaseException) -> str:
+    """What a terminal shows for ``e``: an OSError as its standard text
+    (never ``[Errno 2] ...: '/abs/path'``), anything else as its message.
+
+    A PermissionError raised with only a message (no errno) is a
+    filesystem explaining its refusal ("this workspace is a frozen
+    snapshot ..."), so its message is kept.
+    """
+    if isinstance(e, PermissionError) and e.errno is None and str(e):
+        return str(e)
+    return fs_error_text(e) if isinstance(e, OSError) else str(e)

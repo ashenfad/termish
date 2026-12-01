@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import dataclasses
 import fnmatch
 import io
 import itertools
+import posixpath
 import re
 from typing import TYPE_CHECKING, TextIO
 
@@ -13,10 +15,11 @@ if TYPE_CHECKING:
 
 from termish.context import CommandContext, CommandResult
 from termish.errors import TerminalError
-from termish.fs import FileSystem
+from termish.fs import FileInfo, FileSystem
 
 from ._argparse import CommandArgParser
 from ._dispatch import dispatch_argv, join_stderr, stderr_of
+from ._fserr import error_text
 from ._regex import bre_to_python
 
 # How many files grep reads in one batch: enough that a filesystem that
@@ -40,7 +43,7 @@ def _collect_files(user_dir: str, out: list[tuple[str, bool]], fs: FileSystem) -
     try:
         entries = fs.list(user_dir, recursive=True)
     except Exception as e:
-        raise TerminalError(f"grep: {user_dir}: {e}")
+        raise TerminalError(f"grep: {user_dir}: {error_text(e)}")
     out.extend((f"{prefix}/{entry}", True) for entry in entries)
 
 
@@ -129,7 +132,9 @@ def grep(ctx: CommandContext) -> CommandResult | None:
     parser.add_argument("-e", action="append", dest="patterns")
     parser.add_argument("positional", nargs="*")
 
-    parsed, unknown = parser.parse_known_args(args)
+    # Intermixed, so an option may follow the pattern or a file
+    # (`grep -rl x --include='*.py' .`), as GNU grep allows.
+    parsed, unknown = parser.parse_known_intermixed_args(args)
     if unknown:
         raise TerminalError(f"grep: unknown option: {unknown[0]}", exit_code=2)
 
@@ -401,7 +406,7 @@ def grep(ctx: CommandContext) -> CommandResult | None:
         except IsADirectoryError:
             raise TerminalError(f"grep: {filepath}: Is a directory", exit_code=2)
         except Exception as e:
-            raise TerminalError(f"grep: {filepath}: {e}", exit_code=2)
+            raise TerminalError(f"grep: {filepath}: {error_text(e)}", exit_code=2)
 
     # -L succeeds by naming a file; everything else by matching a line.
     return _matched(listed if parsed.files_without_match else matches_total > 0)
@@ -463,9 +468,15 @@ class _PathPred(_FindPred):
 
 
 class _DeletePred(_FindPred):
-    """Action predicate: delete matched files/directories."""
+    """Action predicate: delete matched files/directories. find walks
+    depth-first when it's present, so a directory's contents go before
+    it; one it can't delete is reported and makes find exit 1, as GNU's
+    does."""
 
-    __slots__ = ()
+    __slots__ = ("failures",)
+
+    def __init__(self, failures: list[str]) -> None:
+        self.failures = failures
 
     def matches(self, item, fs=None) -> bool:
         if fs is None:
@@ -475,7 +486,8 @@ class _DeletePred(_FindPred):
                 fs.rmdir(item.path)
             else:
                 fs.remove(item.path)
-        except Exception:
+        except Exception as e:
+            self.failures.append(f"find: cannot delete '{item.path}': {error_text(e)}")
             return False
         return True
 
@@ -522,12 +534,12 @@ class _EmptyPred(_FindPred):
 
 
 class _SizePred(_FindPred):
-    """Match files by size. Supports +N (greater), -N (less), N (exact).
+    """``-size [+-]N[bcwkMG]``, as GNU reads it: the size in units
+    (512-byte blocks by default), rounded up, compared with N. So
+    ``-size -1`` is only an empty file, and ``-size 1`` anything from 1
+    to 512 bytes."""
 
-    Suffixes: c (bytes), k (KiB), M (MiB), G (GiB). Default is 512-byte blocks.
-    """
-
-    __slots__ = ("threshold", "compare")
+    __slots__ = ("count", "unit", "compare")
 
     def __init__(self, spec: str) -> None:
         if not spec:
@@ -541,24 +553,23 @@ class _SizePred(_FindPred):
             spec = spec[1:]
         else:
             self.compare = "eq"
-        # Parse suffix
-        multipliers = {"c": 1, "k": 1024, "M": 1024**2, "G": 1024**3}
-        if spec and spec[-1] in multipliers:
-            mult = multipliers[spec[-1]]
+        units = {"b": 512, "c": 1, "w": 2, "k": 1024, "M": 1024**2, "G": 1024**3}
+        if spec and spec[-1] in units:
+            self.unit = units[spec[-1]]
             spec = spec[:-1]
         else:
-            mult = 512  # default: 512-byte blocks
-        try:
-            self.threshold = int(spec) * mult
-        except ValueError:
+            self.unit = 512
+        if not spec.isdigit():
             raise TerminalError(f"find: invalid size: {spec}")
+        self.count = int(spec)
 
     def matches(self, item, fs=None) -> bool:
+        units = -(-item.size // self.unit)  # rounded up
         if self.compare == "gt":
-            return item.size > self.threshold
-        elif self.compare == "lt":
-            return item.size < self.threshold
-        return item.size == self.threshold
+            return units > self.count
+        if self.compare == "lt":
+            return units < self.count
+        return units == self.count
 
 
 def _emit_bytes(stdout: TextIO, data: bytes) -> None:
@@ -709,6 +720,7 @@ def _parse_find_predicates(
     tokens: list[str],
     stdout: TextIO | None = None,
     executor: Callable[[list[str], FileSystem], bytes] | None = None,
+    failures: list[str] | None = None,
 ) -> _FindPred:
     """Parse find predicate tokens into an expression tree.
 
@@ -801,7 +813,7 @@ def _parse_find_predicates(
 
         if tok == "-delete":
             pos += 1
-            return _DeletePred()
+            return _DeletePred(failures if failures is not None else [])
 
         if tok == "-type":
             pos += 1
@@ -875,22 +887,28 @@ def _finalize_batch(pred: _FindPred, fs: FileSystem) -> bool:
 def find(ctx: CommandContext) -> CommandResult | None:
     """Search for files in a directory hierarchy."""
     args, _stdin, stdout, fs = ctx.args, ctx.stdin, ctx.stdout, ctx.fs
-    # Separate path, global options (-maxdepth, -mindepth), and predicates.
-    # We can't use argparse because predicate tokens like -o look like flags.
-    root_path = "."
+    # Starting points, global options (-maxdepth, -mindepth, -depth) and
+    # predicates. Not argparse: predicate tokens like -o look like flags.
+    starts: list[str] = []
     maxdepth = None
     mindepth = None
+    depth_first = False
     predicate_tokens: list[str] = []
 
     i = 0
-    # Leading positional arg (path) — anything not starting with - or (
-    if i < len(args) and not args[i].startswith("-") and args[i] not in ("(", "!"):
-        root_path = args[i]
+    # Leading arguments up to the first that starts with "-" (or is "("
+    # or "!") are starting points; "." when there are none.
+    while i < len(args) and not args[i].startswith("-") and args[i] not in ("(", "!"):
+        starts.append(args[i])
         i += 1
+    if not starts:
+        starts.append(".")
 
-    # Consume global options and collect predicate tokens
     while i < len(args):
-        if args[i] == "-maxdepth":
+        if args[i] == "-depth":
+            depth_first = True
+            i += 1
+        elif args[i] == "-maxdepth":
             i += 1
             if i >= len(args):
                 raise TerminalError("find: -maxdepth requires an argument")
@@ -914,8 +932,10 @@ def find(ctx: CommandContext) -> CommandResult | None:
 
     # What -exec commands say on stderr is find's own stderr, shown and
     # never fed down the pipe: the warnings of commands that succeed and
-    # the diagnostics of those that fail.
+    # the diagnostics of those that fail. A missing start or a failed
+    # -delete is reported there too, and makes find exit 1.
     exec_stderr: list[str] = []
+    failures: list[str] = []
 
     def _executor(argv: list[str], executor_fs: FileSystem) -> bytes:
         """Dispatch an already-tokenized command without shell reparsing.
@@ -934,48 +954,97 @@ def find(ctx: CommandContext) -> CommandResult | None:
         return output
 
     predicate = _parse_find_predicates(
-        predicate_tokens, stdout=stdout, executor=_executor
+        predicate_tokens, stdout=stdout, executor=_executor, failures=failures
     )
     has_action = _has_action(predicate)
+    # -delete implies -depth: a directory's contents before it.
+    if "-delete" in predicate_tokens:
+        depth_first = True
 
-    try:
-        items = fs.list_detailed(root_path, recursive=True)
-    except Exception as e:
-        raise TerminalError(f"find: {e}")
-
-    prefix = root_path.rstrip("/")
-
-    for item in items:
-        # Compute depth from relative path (strip the user-provided prefix)
-        rel = (
-            item.path[len(prefix) + 1 :]
-            if item.path.startswith(prefix + "/")
-            else item.name
-        )
-        depth = len(rel.split("/"))
-
-        if maxdepth is not None and depth > maxdepth:
+    for start in starts:
+        walk = _walk_from(fs, start, maxdepth)
+        if walk is None:
+            failures.append(f"find: '{start}': No such file or directory")
             continue
-        if mindepth is not None and depth < mindepth:
-            continue
-
-        try:
-            if not predicate.matches(item, fs):
+        # Pre-order lists a directory before its contents; reversed, every
+        # directory comes after them.
+        if depth_first:
+            walk.reverse()
+        for item, depth in walk:
+            if maxdepth is not None and depth > maxdepth:
                 continue
-        except TerminalError:
-            raise
-        except Exception:
-            continue
-
-        # Suppress default path printing when action predicates exist
-        if not has_action:
-            stdout.write(f"{item.path}\n")
+            if mindepth is not None and depth < mindepth:
+                continue
+            try:
+                if not predicate.matches(item, fs):
+                    continue
+            except TerminalError:
+                raise
+            except Exception:
+                continue
+            # Suppress default path printing when action predicates exist
+            if not has_action:
+                stdout.write(f"{item.path}\n")
 
     # Finalize any batch -exec + predicates. A failed '+' batch makes find
     # exit 1, as GNU's does; a failed ';' command only makes its test false.
     batches_ok = _finalize_batch(predicate, fs)
-    if exec_stderr or not batches_ok:
+    stderr = exec_stderr + failures
+    if stderr or not batches_ok:
         return CommandResult(
-            exit_code=0 if batches_ok else 1, stderr=join_stderr(exec_stderr)
+            exit_code=0 if batches_ok and not failures else 1,
+            stderr=join_stderr(stderr),
         )
     return None
+
+
+def _walk_from(
+    fs: FileSystem, start: str, maxdepth: int | None
+) -> list[tuple[FileInfo, int]] | None:
+    """A starting point and everything below it, in pre-order, each with
+    its depth (the start is 0) and named from the start as typed, as GNU
+    names them (``find .`` gives ``./a``); None when the start doesn't
+    exist."""
+    is_dir = fs.isdir(start)
+    if not is_dir and not fs.exists(start):
+        return None
+    try:
+        meta = fs.stat(start)
+        size, created, modified = meta.size, meta.created_at, meta.modified_at
+    except Exception:
+        size, created, modified = 0, "", ""
+    trimmed = start.rstrip("/") or start
+    root = FileInfo(
+        name=posixpath.basename(trimmed) or trimmed,
+        path=start,
+        size=0 if is_dir else size,
+        created_at=created,
+        modified_at=modified,
+        is_dir=is_dir,
+    )
+    out: list[tuple[FileInfo, int]] = [(root, 0)]
+    if not is_dir or maxdepth == 0:
+        return out
+    try:
+        children = fs.list_detailed(start, recursive=True)
+    except Exception:
+        return out
+    base = "" if trimmed == "/" else trimmed
+    for child in children:
+        rel = _relative_to(child.path, trimmed)
+        out.append(
+            (dataclasses.replace(child, path=f"{base}/{rel}"), len(rel.split("/")))
+        )
+    return out
+
+
+def _relative_to(path: str, start: str) -> str:
+    """``path`` (a listing's ``FileInfo.path`` under ``start``) relative
+    to ``start``. A filesystem may give ``d/x`` or ``./d/x`` for a
+    listing of ``.``, so both are read."""
+    if start in (".", "./"):
+        return path[2:] if path.startswith("./") else path
+    prefix = "/" if start == "/" else start + "/"
+    if path.startswith(prefix):
+        return path[len(prefix) :]
+    return posixpath.basename(path)

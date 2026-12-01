@@ -10,6 +10,7 @@ from termish.errors import TerminalError
 from termish.fs import FileSystem
 
 from ._argparse import CommandArgParser
+from ._fserr import error_text
 from ._util import resolve_path
 
 
@@ -29,12 +30,11 @@ def cd(ctx: CommandContext) -> CommandResult | None:
 
     try:
         fs.chdir(path)
-    except FileNotFoundError:
-        raise TerminalError(f"cd: no such file or directory: {path}")
-    except NotADirectoryError:
-        raise TerminalError(f"cd: not a directory: {path}")
     except Exception as e:
-        raise TerminalError(f"cd: {e}")
+        text = error_text(e)
+        if isinstance(e, FileNotFoundError) and fs.exists(path):
+            text = "Not a directory"
+        raise TerminalError(f"cd: {path}: {text}")
 
 
 def mkdir(ctx: CommandContext) -> CommandResult | None:
@@ -57,7 +57,9 @@ def mkdir(ctx: CommandContext) -> CommandResult | None:
         except FileExistsError:
             raise TerminalError(f"mkdir: cannot create directory '{path}': File exists")
         except Exception as e:
-            raise TerminalError(f"mkdir: cannot create directory '{path}': {e}")
+            raise TerminalError(
+                f"mkdir: cannot create directory '{path}': {error_text(e)}"
+            )
 
 
 def _human_readable_size(size: int) -> str:
@@ -114,6 +116,15 @@ def ls(ctx: CommandContext) -> CommandResult | None:
             if parsed.r:
                 items = list(reversed(items))
 
+            # An entry is named relative to the directory listed, as GNU
+            # does: `ls -F d` shows `x.py`, not `d/x.py`.
+            prefix = "/" if path == "/" else path.rstrip("/") + "/"
+
+            def entry(item: Any) -> str:
+                rel = item.path[len(prefix) :] if item.path.startswith(prefix) else None
+                name = rel if rel else item.name
+                return name + ("/" if parsed.classify and item.is_dir else "")
+
             if parsed.l:
                 for item in items:
                     type_char = "d" if item.is_dir else "-"
@@ -126,15 +137,11 @@ def ls(ctx: CommandContext) -> CommandResult | None:
                         if item.modified_at
                         else " " * 16
                     )
-                    suffix = "/" if parsed.classify and item.is_dir else ""
                     stdout.write(
-                        f"{type_char}rw-r--r-- 1 agent agent {size} {time} {item.path}{suffix}\n"
+                        f"{type_char}rw-r--r-- 1 agent agent {size} {time} {entry(item)}\n"
                     )
             else:
-                filtered = [
-                    item.path + ("/" if parsed.classify and item.is_dir else "")
-                    for item in items
-                ]
+                filtered = [entry(item) for item in items]
                 if filtered:
                     stdout.write("\n".join(filtered) + "\n")
         else:
@@ -188,7 +195,7 @@ def ls(ctx: CommandContext) -> CommandResult | None:
     dirs = operand_order(dirs)
     errors = [f"ls: cannot access '{p}': No such file or directory" for p in missing]
     if not files and not dirs:
-        raise TerminalError("\n".join(errors))
+        raise TerminalError("\n".join(errors), exit_code=2)
 
     try:
         for path in files:
@@ -212,7 +219,7 @@ def ls(ctx: CommandContext) -> CommandResult | None:
     except TerminalError:
         raise
     except Exception as e:
-        raise TerminalError(f"ls: {e}")
+        raise TerminalError(f"ls: {error_text(e)}")
 
     if errors:
         return CommandResult(exit_code=2, stderr="\n".join(errors) + "\n")
@@ -242,7 +249,7 @@ def touch(ctx: CommandContext) -> CommandResult | None:
                 content = fs.read(path)
                 fs.write(path, content)
         except Exception as e:
-            raise TerminalError(f"touch: {e}")
+            raise TerminalError(f"touch: cannot touch '{path}': {error_text(e)}")
 
 
 def _copy_recursive(src: str, dst: str, fs: FileSystem) -> None:
@@ -325,7 +332,7 @@ def cp(ctx: CommandContext) -> CommandResult | None:
         except TerminalError:
             raise
         except Exception as e:
-            raise TerminalError(f"cp: {e}")
+            raise TerminalError(f"cp: {error_text(e)}")
 
 
 def mv(ctx: CommandContext) -> CommandResult | None:
@@ -342,22 +349,30 @@ def mv(ctx: CommandContext) -> CommandResult | None:
 
     if len(parsed.paths) < 2:
         raise TerminalError("mv: missing destination file operand")
-    if len(parsed.paths) > 2:
-        raise TerminalError("mv: too many arguments")
 
-    src, dst = parsed.paths
-    if fs.isdir(dst):
-        # an existing directory receives src under its own name
-        dst = posixpath.join(dst, posixpath.basename(src.rstrip("/")))
-    if parsed.no_clobber and fs.exists(dst):
-        return  # silently skip
+    *sources, dest = parsed.paths
+    if len(sources) > 1 and not fs.isdir(dest):
+        raise TerminalError(f"mv: target '{dest}' is not a directory")
 
-    try:
-        fs.rename(src, dst)
-    except FileNotFoundError:
-        raise TerminalError(f"mv: cannot stat '{src}': No such file or directory")
-    except Exception as e:
-        raise TerminalError(f"mv: {e}")
+    for src in sources:
+        dst = dest
+        if fs.isdir(dst):
+            # an existing directory receives src under its own name
+            dst = posixpath.join(dst, posixpath.basename(src.rstrip("/")))
+        if parsed.no_clobber and fs.exists(dst):
+            continue  # silently skip
+        if fs.isdir(src) and posixpath.normpath(dst).startswith(
+            posixpath.normpath(src).rstrip("/") + "/"
+        ):
+            raise TerminalError(
+                f"mv: cannot move '{src}' to a subdirectory of itself, '{dst}'"
+            )
+        try:
+            fs.rename(src, dst)
+        except FileNotFoundError:
+            raise TerminalError(f"mv: cannot stat '{src}': No such file or directory")
+        except Exception as e:
+            raise TerminalError(f"mv: cannot move '{src}' to '{dst}': {error_text(e)}")
 
 
 def _remove_recursive(path: str, fs: FileSystem) -> None:
@@ -410,7 +425,7 @@ def rm(ctx: CommandContext) -> CommandResult | None:
         except TerminalError:
             raise
         except Exception as e:
-            raise TerminalError(f"rm: {path}: {e}")
+            raise TerminalError(f"rm: cannot remove '{path}': {error_text(e)}")
 
 
 def basename(ctx: CommandContext) -> CommandResult | None:

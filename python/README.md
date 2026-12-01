@@ -76,7 +76,10 @@ Braces expand before variables and globs, as in bash: `{a,b}` lists
 stays literal, so `find -exec cmd {} \;` keeps its `{}`.
 
 Command substitution `$(...)`, arithmetic `$((...))`, variable
-assignment (`N=3`) and shell control flow are not supported. A script
+assignment (`N=3`), background jobs (`&`, and bash's `&>`), here-strings
+(`<<<`), tab-stripping heredocs (`<<-`) and shell control flow (`;;`
+included) are not supported, and each is a `ParseError` that says what
+to use instead, as is an unterminated quote. A script
 whose command position holds `for`, `while`, `until`, `if`, `case`,
 one of their partners (`do`, `done`, `then`, `else`, `elif`, `fi`,
 `esac`), or a function definition (`function f { ... }`,

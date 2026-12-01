@@ -15,6 +15,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **TypeScript `find` lists its starting points** (at depth 0), takes several, reports a missing one, and under `-delete` or `-depth` walks a directory's contents before it; a failed `-delete` is reported.
 - **TypeScript `find -size` counts units rounded up**, as GNU does, so `-size -1` is only an empty file; `b` and `w` units added.
 - **TypeScript refuses an unterminated quote, `;;` and `<<<`** with parse errors, where it ran them.
+- **Python `printf` is C's, as bash runs it,** where it took only `%s %d %i %c`: the same flags, widths, precision, conversions and number handling as TypeScript's.
+- **Breaking: Python `find` names entries from the starting point as typed** (`find .` gives `./a`), lists the starting point, takes several, honours `-maxdepth` and `-mindepth` under `.`, walks depth-first under `-delete` or `-depth`, reports a failed `-delete`, and counts `-size` in units rounded up.
+- **Python refuses `&`, `&>`, `;;`, `<<<` and `<<-`** with parse errors, where `&` and `;;` ran as words; an unterminated quote is reported at its line and column.
+- **Python `mv` moves several sources into a directory.**
+- **Python `ls` names a directory's entries relative to it** under `-l`, `-F`, `-S` and `-t`; **Breaking:** a missing path exits 2, as in GNU.
+- **Python `tar -t` lists a directory with a trailing slash.**
+- **Python error messages read as GNU's:** no `[Errno N]` or absolute paths, `missing operand` and `invalid value for -n` rather than argparse's wording, `cd: PATH: No such file or directory`, and parse advice says "in code" rather than naming a host tool.
+- **`printf` takes an empty argument as 0**, without a diagnostic, as bash does.
+- **An operand too many is `extra operand 'X'`** in TypeScript (and Python's `uniq`), and **TypeScript `tail -n` reports a bad count as such**, not as a file it couldn't open.
 - **The TypeScript conformance kit checks rename collisions and `mkdir` with `parents` through a file.** An adapter must refuse them and leave both sides untouched.
 
 ### Fixed
@@ -27,6 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **TypeScript `ls` names entries relative to the directory listed** under `-l`, `-F`, `-S` and `-t` (`x.py`, not `./x.py` or `d/x.py`).
 - **TypeScript `find -path` lets `*` and `?` match `/`,** so `d/sub*` reaches below `d/sub`.
 - **TypeScript `diff -c` marks changed lines with `!`,** and a side with nothing removed or added shows only its range, as GNU does.
+- **Python `grep` takes options after the pattern or a file** (`grep -rl x --include='*.py' .`).
 
 ## [0.2.5] - 2026-10-22
 

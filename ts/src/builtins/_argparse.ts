@@ -155,7 +155,7 @@ export function parseArgs(args: readonly string[], spec: ParseSpec, prog: string
     throw new TerminalError(`${prog}: missing operand`)
   }
   if (spec.maxPositional !== undefined && positional.length > spec.maxPositional) {
-    throw new TerminalError(`${prog}: too many arguments`)
+    throw new TerminalError(`${prog}: extra operand '${positional[spec.maxPositional]}'`)
   }
 
   return { flags, positional }

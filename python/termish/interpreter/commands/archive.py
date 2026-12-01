@@ -18,6 +18,7 @@ from termish.errors import TerminalError
 from termish.fs import FileSystem
 
 from ._argparse import CommandArgParser
+from ._fserr import error_text
 
 
 def gzip(ctx: CommandContext) -> CommandResult | None:
@@ -258,8 +259,10 @@ def _tar_create(
     except Exception as e:
         raise TerminalError(f"tar: error creating archive: {e}")
 
-    # Write archive to filesystem
-    fs.write(archive_path, buffer.getvalue())
+    try:
+        fs.write(archive_path, buffer.getvalue())
+    except OSError as e:
+        raise TerminalError(f"tar: {archive_path}: {error_text(e)}")
 
 
 def _add_to_tar(
@@ -358,7 +361,7 @@ def _tar_extract(
                         fs.write(out_path, extracted.read())
 
                 if verbose:
-                    stdout.write(f"{member.name}\n")
+                    stdout.write(f"{_listed_name(member)}\n")
     except tarfile.TarError as e:
         raise TerminalError(f"tar: error reading archive: {e}")
 
@@ -378,7 +381,7 @@ def _tar_list(
     try:
         with tarfile.open(fileobj=buffer, mode=mode) as tf:
             for member in tf.getmembers():
-                stdout.write(f"{member.name}\n")
+                stdout.write(f"{_listed_name(member)}\n")
     except tarfile.TarError as e:
         raise TerminalError(f"tar: error reading archive: {e}")
 
@@ -414,8 +417,10 @@ def zip_cmd(ctx: CommandContext) -> CommandResult | None:
     except Exception as e:
         raise TerminalError(f"zip: error creating archive: {e}")
 
-    # Write archive to filesystem
-    fs.write(archive_path, buffer.getvalue())
+    try:
+        fs.write(archive_path, buffer.getvalue())
+    except OSError as e:
+        raise TerminalError(f"zip: {archive_path}: {error_text(e)}")
 
 
 def _add_to_zip(
@@ -541,3 +546,10 @@ def unzip(ctx: CommandContext) -> CommandResult | None:
         raise TerminalError(f"unzip: {archive_path}: not a valid zip file")
     except Exception as e:
         raise TerminalError(f"unzip: error extracting archive: {e}")
+
+
+def _listed_name(member: tarfile.TarInfo) -> str:
+    """A member as tar lists it: a directory with a trailing slash, as
+    GNU tar stores and shows one."""
+    name = member.name
+    return name + "/" if member.isdir() and not name.endswith("/") else name

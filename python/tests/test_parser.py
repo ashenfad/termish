@@ -578,9 +578,9 @@ def test_names_the_line_and_column_of_each_in_order():
     assert str(exc.value) == "\n".join(
         [
             "line 2, col 6: arithmetic expansion $((...)) is not supported; "
-            "compute it in run_python",
+            "compute it in code",
             "line 3, col 1: N=3: variable assignment is not supported; "
-            "write the value where it's used, or compute it in run_python",
+            "write the value where it's used, or compute it in code",
             "line 4, col 9: Command substitution '$(...)' is not supported; "
             "run the inner command separately",
         ]
@@ -600,7 +600,7 @@ def test_reports_a_structural_error_with_the_problems_before_it():
     assert str(exc.value) == "\n".join(
         [
             "line 1, col 1: N=1: variable assignment is not supported; "
-            "write the value where it's used, or compute it in run_python",
+            "write the value where it's used, or compute it in code",
             "line 2, col 10: Expected command after '|', got '|'",
         ]
     )

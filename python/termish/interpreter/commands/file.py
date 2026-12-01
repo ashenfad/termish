@@ -13,6 +13,7 @@ symlink handling (the ``FileSystem`` protocol doesn't model symlinks).
 from termish.context import CommandContext, CommandResult
 from termish.errors import TerminalError
 
+from ._fserr import error_text
 from ._util import looks_like_binary
 
 # How many leading bytes to read for classification. tar's ``ustar``
@@ -31,7 +32,7 @@ def file_cmd(ctx: CommandContext) -> CommandResult | None:
         try:
             meta = fs.stat(path)
         except Exception as e:
-            raise TerminalError(f"file: {path}: {e}")
+            raise TerminalError(f"file: {path}: {error_text(e)}")
 
         if meta.is_dir:
             stdout.write(f"{path}: directory\n")
@@ -40,7 +41,7 @@ def file_cmd(ctx: CommandContext) -> CommandResult | None:
         try:
             data = fs.read(path)
         except Exception as e:
-            raise TerminalError(f"file: {path}: {e}")
+            raise TerminalError(f"file: {path}: {error_text(e)}")
 
         stdout.write(f"{path}: {_classify(data)}\n")
 

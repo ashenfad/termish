@@ -108,7 +108,7 @@ export const printf: CommandHandler = async (ctx) => {
     out += e.text
   }
   ctx.stdout.write(out)
-  const stderr = [...notes.warnings, ...notes.errors].map((line) => `${line}\n`).join('')
+  const stderr = [...notes.warnings, ...notes.errors].join('\n')
   if (notes.errors.length > 0) return { exitCode: 1, stderr }
   return stderr === '' ? undefined : { exitCode: 0, stderr }
 }
@@ -315,7 +315,8 @@ function checkRest(arg: string, rest: string, notes: Notes): void {
  *  warning. `unsigned` reads it as `u o x X` do, as bash's strtoumax:
  *  up to 2^64 - 1, and a negative one wrapped modulo 2^64. */
 function parseInt64(arg: string | undefined, notes: Notes, unsigned = false): bigint {
-  if (arg === undefined) return 0n
+  // missing, or empty: 0, as bash takes it
+  if (arg === undefined || arg === '') return 0n
   if (/^['"]/.test(arg)) return BigInt(arg.codePointAt(1) ?? 0)
   const m = /^\s*([+-]?)(0[xX][0-9a-fA-F]+|0[0-7]*|[1-9][0-9]*)/.exec(arg)
   if (!m) {
@@ -346,7 +347,8 @@ function parseInt64(arg: string | undefined, notes: Notes, unsigned = false): bi
 
 /** An argument as a double, read as far as it is a number. */
 function parseDouble(arg: string | undefined, notes: Notes): number {
-  if (arg === undefined) return 0
+  // missing, or empty: 0, as bash takes it
+  if (arg === undefined || arg === '') return 0
   if (/^['"]/.test(arg)) return arg.codePointAt(1) ?? 0
   const m =
     /^\s*([+-]?)(infinity|inf|nan|0[xX][0-9a-fA-F]+|(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)/i.exec(
