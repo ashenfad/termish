@@ -38,3 +38,43 @@ jobs:
     - name: Check formatting
       run: |
         ruff format --check python/
+
+  # The TypeScript package, @agex-ts/termish: lint, typecheck, build,
+  # the bundle-shape check and the suite, shared cases included.
+  test-ts:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ts
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - uses: pnpm/action-setup@v4
+      with:
+        version: 11.0.4
+
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 24
+        cache: pnpm
+        cache-dependency-path: ts/pnpm-lock.yaml
+
+    # Installing runs `prepare`, which builds dist/.
+    - name: Install dependencies
+      run: pnpm install --frozen-lockfile
+
+    - name: Lint
+      run: pnpm lint
+
+    - name: Typecheck
+      run: pnpm typecheck
+
+    - name: Build
+      run: pnpm build
+
+    - name: Bundle-shape check
+      run: pnpm check:dist
+
+    - name: Test
+      run: pnpm test
