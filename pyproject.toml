@@ -47,6 +47,11 @@ test = [
 line-length = 88
 # Where the first-party package lives, for import sorting.
 src = ["python"]
+# Ruff formats Python blocks inside Markdown, and python/README.md's
+# examples are laid out by hand. `force-exclude` keeps the exclusion when
+# pre-commit passes file names explicitly.
+extend-exclude = ["*.md"]
+force-exclude = true
 
 [tool.ruff.lint]
 select = ["E4", "E7", "E9", "F", "I"]

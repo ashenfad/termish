@@ -1,8 +1,9 @@
 # termish 📺
 
 A virtual terminal for agents: it parses shell scripts and runs them, with
-builtin commands, against a filesystem you supply. Nothing reaches a real
-shell or the host's files unless your filesystem does.
+builtin commands, against a filesystem you supply. The builtins reach
+only that filesystem, never a real shell or the host's files; commands
+you inject are your own code and reach whatever you let them.
 
 ```sh
 mkdir -p src/{lib,test} && echo 'hello' > src/lib/a.txt
