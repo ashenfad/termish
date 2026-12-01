@@ -315,6 +315,27 @@ describe('find — actions', () => {
   })
 })
 
+describe('find — a directory it cannot list', () => {
+  it('is reported, and find fails, rather than the tree being cut short', async () => {
+    const fs = new MemoryFS()
+    await fs.mkdir('/d', { parents: true })
+    await fs.write('/d/x', bytes('x'))
+    const failing = new Proxy(fs, {
+      get(target, prop, receiver) {
+        if (prop === 'listDetailed') {
+          return async () => {
+            throw Object.assign(new Error('Permission denied'), { code: 'EACCES' })
+          }
+        }
+        const value = Reflect.get(target, prop, receiver)
+        return typeof value === 'function' ? value.bind(target) : value
+      },
+    })
+    const out = await execute('find /d; echo rc=$?', failing)
+    expect(out).toBe("/d\nfind: '/d': Permission denied\nrc=1\n")
+  })
+})
+
 describe('find — depth', () => {
   it('-maxdepth limits recursion', async () => {
     const fs = new MemoryFS()

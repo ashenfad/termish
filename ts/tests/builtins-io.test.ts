@@ -51,6 +51,26 @@ describe('echo', () => {
 })
 
 describe('printf', () => {
+  it('cuts and pads %q by its precision and width, as bash does', async () => {
+    expect(await execute("printf '[%.2q][%5.3q][%-6q]' 'a b' 'a b c' 'a b'", new MemoryFS())).toBe(
+      '[a\\][  a\\ ][a\\ b  ]',
+    )
+  })
+
+  it('reads u o x X operands as unsigned 64-bit, as bash does', async () => {
+    const fs = new MemoryFS()
+    expect(
+      await execute(
+        "printf '%x|%u|%X' 18446744073709551615 18446744073709551615 9223372036854775808",
+        fs,
+      ),
+    ).toBe('ffffffffffffffff|18446744073709551615|8000000000000000')
+    // a negative one wraps modulo 2^64; past 2^64 - 1 is clamped, with a warning
+    expect(await execute("printf '%x|' -9223372036854775809 18446744073709551616", fs)).toBe(
+      'printf: warning: 18446744073709551616: Numerical result out of range\n7fffffffffffffff|ffffffffffffffff|',
+    )
+  })
+
   it('writes a literal format with no trailing newline', async () => {
     expect(await execute('printf hello', new MemoryFS())).toBe('hello')
   })

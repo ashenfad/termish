@@ -262,7 +262,10 @@ function convert(spec: Spec, next: () => string | undefined, notes: Notes): stri
       break
     }
     case 'q':
+      // Precision cuts the quoted text, as bash's does (`%.2q` of `a b`
+      // is `a\\`).
       body = shellQuote(arg ?? '')
+      if (precision !== null) body = [...body].slice(0, precision).join('')
       break
     case 'c':
       // An empty or missing argument is a NUL byte, as in bash.
@@ -274,7 +277,7 @@ function convert(spec: Spec, next: () => string | undefined, notes: Notes): stri
     case 'o':
     case 'x':
     case 'X':
-      body = formatInt(parseInt64(arg, notes), conv, flags, precision)
+      body = formatInt(parseInt64(arg, notes, conv !== 'd' && conv !== 'i'), conv, flags, precision)
       zeroPadOk = precision === null
       break
     default: {
@@ -308,8 +311,10 @@ function checkRest(arg: string, rest: string, notes: Notes): void {
 
 /** An argument as a 64-bit integer: decimal, `0x` hex, leading-zero
  *  octal, or `'c` for a character's code. What follows a valid prefix
- *  is an error (the prefix is used); out of range is clamped. */
-function parseInt64(arg: string | undefined, notes: Notes): bigint {
+ *  is an error (the prefix is used); out of range is clamped, with a
+ *  warning. `unsigned` reads it as `u o x X` do, as bash's strtoumax:
+ *  up to 2^64 - 1, and a negative one wrapped modulo 2^64. */
+function parseInt64(arg: string | undefined, notes: Notes, unsigned = false): bigint {
   if (arg === undefined) return 0n
   if (/^['"]/.test(arg)) return BigInt(arg.codePointAt(1) ?? 0)
   const m = /^\s*([+-]?)(0[xX][0-9a-fA-F]+|0[0-7]*|[1-9][0-9]*)/.exec(arg)
@@ -324,6 +329,13 @@ function parseInt64(arg: string | undefined, notes: Notes): bigint {
     : digits.startsWith('0') && digits.length > 1
       ? BigInt(`0o${digits.slice(1)}`)
       : BigInt(digits)
+  if (unsigned) {
+    if (magnitude > UINT64 - 1n) {
+      notes.warnings.push(`printf: warning: ${arg}: Numerical result out of range`)
+      return UINT64 - 1n
+    }
+    return m[1] === '-' ? (UINT64 - magnitude) % UINT64 : magnitude
+  }
   const n = m[1] === '-' ? -magnitude : magnitude
   if (n > INT64_MAX || n < INT64_MIN) {
     notes.warnings.push(`printf: warning: ${arg}: Numerical result out of range`)
