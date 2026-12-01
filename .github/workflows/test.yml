@@ -3,8 +3,9 @@ name: Tests
 on:
   push:
     branches: [ main ]
+  # Every pull request, whatever its base: a PR in a stack targets the
+  # branch of the PR below it.
   pull_request:
-    branches: [ main ]
 
 jobs:
   test:
@@ -28,12 +29,12 @@ jobs:
 
     - name: Run tests
       run: |
-        pytest tests/ -v
+        pytest python/tests/ -v
 
     - name: Run linter
       run: |
-        ruff check termish/
+        ruff check python/
 
     - name: Check formatting
       run: |
-        ruff format --check termish/
+        ruff format --check python/
