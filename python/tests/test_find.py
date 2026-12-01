@@ -559,3 +559,19 @@ class TestFindEmpty:
         execute_script(to_script("find / -empty -type f -delete"), fs)
         assert not fs.exists("/a.tmp")
         assert fs.exists("/b.txt")
+
+
+class TestFindListingErrors:
+    def test_a_directory_it_cannot_list_is_reported(self):
+        """Find reports the listing error and fails, rather than passing
+        off the starting point alone as the whole tree."""
+
+        class Unlistable(MemoryFS):
+            def list_detailed(self, path=".", recursive=False):
+                raise PermissionError(13, "Permission denied", path)
+
+        fs = Unlistable()
+        fs.makedirs("/d", exist_ok=True)
+        fs.write("/d/x", b"x")
+        out = execute("find /d; echo rc=$?", fs)
+        assert out == "/d\nfind: '/d': Permission denied\nrc=1\n"

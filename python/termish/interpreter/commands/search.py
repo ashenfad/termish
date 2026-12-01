@@ -962,10 +962,15 @@ def find(ctx: CommandContext) -> CommandResult | None:
         depth_first = True
 
     for start in starts:
-        walk = _walk_from(fs, start, maxdepth)
-        if walk is None:
+        found = _walk_from(fs, start, maxdepth)
+        if found is None:
             failures.append(f"find: '{start}': No such file or directory")
             continue
+        walk, error = found
+        # A directory that couldn't be listed is reported, and find fails,
+        # rather than passing off what it reached as the whole tree.
+        if error is not None:
+            failures.append(f"find: '{start}': {error_text(error)}")
         # Pre-order lists a directory before its contents; reversed, every
         # directory comes after them.
         if depth_first:
@@ -1000,11 +1005,11 @@ def find(ctx: CommandContext) -> CommandResult | None:
 
 def _walk_from(
     fs: FileSystem, start: str, maxdepth: int | None
-) -> list[tuple[FileInfo, int]] | None:
+) -> tuple[list[tuple[FileInfo, int]], Exception | None] | None:
     """A starting point and everything below it, in pre-order, each with
     its depth (the start is 0) and named from the start as typed, as GNU
-    names them (``find .`` gives ``./a``); None when the start doesn't
-    exist."""
+    names them (``find .`` gives ``./a``), and what went wrong listing
+    it, if anything; None when the start doesn't exist."""
     is_dir = fs.isdir(start)
     if not is_dir and not fs.exists(start):
         return None
@@ -1024,18 +1029,18 @@ def _walk_from(
     )
     out: list[tuple[FileInfo, int]] = [(root, 0)]
     if not is_dir or maxdepth == 0:
-        return out
+        return out, None
     try:
         children = fs.list_detailed(start, recursive=True)
-    except Exception:
-        return out
+    except Exception as e:
+        return out, e
     base = "" if trimmed == "/" else trimmed
     for child in children:
         rel = _relative_to(child.path, trimmed)
         out.append(
             (dataclasses.replace(child, path=f"{base}/{rel}"), len(rel.split("/")))
         )
-    return out
+    return out, None
 
 
 def _relative_to(path: str, start: str) -> str:

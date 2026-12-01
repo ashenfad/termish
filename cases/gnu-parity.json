@@ -396,5 +396,17 @@
     },
     "cwd": "/w",
     "stdout": "d/\nd/sub/\nd/sub/y.py\nd/x.py\n"
+  },
+  {
+    "name": "printf %q is cut and padded by precision and width",
+    "script": "printf '[%.2q][%5.3q][%-6q]\\n' 'a b' 'a b c' 'a b'",
+    "cwd": "/w",
+    "stdout": "[a\\][  a\\ ][a\\ b  ]\n"
+  },
+  {
+    "name": "printf u o x X read operands as unsigned 64-bit",
+    "script": "printf '%x|%u|%o|%X|%x\\n' 18446744073709551615 18446744073709551615 18446744073709551615 9223372036854775808 -9223372036854775809",
+    "cwd": "/w",
+    "stdout": "ffffffffffffffff|18446744073709551615|1777777777777777777777|8000000000000000|7fffffffffffffff\n"
   }
 ]
