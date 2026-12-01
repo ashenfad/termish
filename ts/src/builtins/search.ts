@@ -401,7 +401,8 @@ class INamePred implements FindPredicate {
 class PathPred implements FindPredicate {
   constructor(private readonly pattern: string) {}
   async matches(item: FileInfo): Promise<boolean> {
-    return globMatch(this.pattern, item.path)
+    // As GNU's: `*` and `?` match `/` too, so `d/sub*` reaches below d/sub.
+    return globMatch(this.pattern, item.path, { pathname: false })
   }
 }
 
@@ -426,8 +427,12 @@ class EmptyPred implements FindPredicate {
   }
 }
 
+/** `-size [+-]N[bcwkMG]`, as GNU reads it: the size in units (512-byte
+ *  blocks by default), rounded up, compared with N. So `-size -1` is
+ *  only an empty file, and `-size 1` anything from 1 to 512 bytes. */
 class SizePred implements FindPredicate {
-  private readonly threshold: number
+  private readonly count: number
+  private readonly unit: number
   private readonly compare: 'gt' | 'lt' | 'eq'
   constructor(spec: string) {
     if (spec.length === 0) throw new TerminalError('find: -size requires an argument')
@@ -440,22 +445,30 @@ class SizePred implements FindPredicate {
       cmp = 'lt'
       s = s.slice(1)
     }
-    const multipliers: Record<string, number> = { c: 1, k: 1024, M: 1024 ** 2, G: 1024 ** 3 }
+    const multipliers: Record<string, number> = {
+      b: 512,
+      c: 1,
+      w: 2,
+      k: 1024,
+      M: 1024 ** 2,
+      G: 1024 ** 3,
+    }
     let mult = 512 // default: 512-byte blocks
     const last = s[s.length - 1]
     if (last !== undefined && last in multipliers) {
       mult = multipliers[last] as number
       s = s.slice(0, -1)
     }
-    const n = Number.parseInt(s, 10)
-    if (Number.isNaN(n)) throw new TerminalError(`find: invalid size: ${spec}`)
-    this.threshold = n * mult
+    if (!/^\d+$/.test(s)) throw new TerminalError(`find: invalid size: ${spec}`)
+    this.count = Number(s)
+    this.unit = mult
     this.compare = cmp
   }
   async matches(item: FileInfo): Promise<boolean> {
-    if (this.compare === 'gt') return item.size > this.threshold
-    if (this.compare === 'lt') return item.size < this.threshold
-    return item.size === this.threshold
+    const units = Math.ceil(item.size / this.unit)
+    if (this.compare === 'gt') return units > this.count
+    if (this.compare === 'lt') return units < this.count
+    return units === this.count
   }
 }
 
@@ -467,12 +480,18 @@ class PrintPred implements FindPredicate {
   }
 }
 
+/** `-delete`: find walks depth-first when it's present, so a
+ *  directory's contents go before it. One it can't delete is reported
+ *  and makes find exit 1, as GNU's does. */
 class DeletePred implements FindPredicate {
+  constructor(private readonly report: ExecReport) {}
   async matches(item: FileInfo, fs: FileSystem): Promise<boolean> {
     try {
       if (item.isDir) await fs.rmdir(item.path)
       else await fs.remove(item.path)
-    } catch {
+    } catch (e) {
+      this.report.stderr.push(`find: cannot delete '${item.path}': ${describeError(e)}`)
+      this.report.failed = true
       return false
     }
     return true
@@ -486,6 +505,8 @@ class DeletePred implements FindPredicate {
 interface ExecReport {
   readonly stderr: string[]
   batchFailed: boolean
+  /** Something else went wrong (a missing start, a failed -delete). */
+  failed: boolean
 }
 
 /** Run `argv` for `-exec`, writing its output to `stdout` and what it
@@ -518,7 +539,9 @@ class ExecPred implements FindPredicate {
     private readonly report: ExecReport,
   ) {}
   async matches(item: FileInfo, fs: FileSystem): Promise<boolean> {
-    const expanded = this.cmdTokens.map((t) => t.replaceAll('{}', item.path))
+    const expanded = this.cmdTokens.map(
+      (t) => t.replaceAll('{}', () => item.path) /* a function: `$&` in a path is literal */,
+    )
     return runExec(expanded, fs, this.stdout, this.executor, this.report)
   }
 }
@@ -649,7 +672,7 @@ function parseFindPredicates(tokens: readonly string[], parseCtx: ParseFindCtx):
     }
     if (tok === '-delete') {
       pos++
-      return new DeletePred()
+      return new DeletePred(parseCtx.report)
     }
     if (tok === '-type') {
       pos++
@@ -734,25 +757,29 @@ function parseFindPredicates(tokens: readonly string[], parseCtx: ParseFindCtx):
 }
 
 export const find: CommandHandler = async (ctx: CommandContext) => {
-  let rootPath = '.'
+  const starts: string[] = []
   let maxdepth: number | null = null
   let mindepth: number | null = null
+  let depthFirst = false
   const predicateTokens: string[] = []
 
   const args = ctx.args
   let i = 0
-  // Leading positional arg = path. Anything else (starts with `-` or
-  // is `(` / `!`) is a predicate.
-  if (i < args.length) {
-    const first = args[i] as string
-    if (!first.startsWith('-') && first !== '(' && first !== '!') {
-      rootPath = first
-      i++
-    }
+  // Leading arguments up to the first that starts with `-` (or is `(`
+  // or `!`) are starting points; `.` when there are none.
+  while (i < args.length) {
+    const a = args[i] as string
+    if (a.startsWith('-') || a === '(' || a === '!') break
+    starts.push(a)
+    i++
   }
+  if (starts.length === 0) starts.push('.')
   while (i < args.length) {
     const tok = args[i] as string
-    if (tok === '-maxdepth') {
+    if (tok === '-depth') {
+      depthFirst = true
+      i++
+    } else if (tok === '-maxdepth') {
       i++
       if (i >= args.length) throw new TerminalError('find: -maxdepth requires an argument')
       const n = Number.parseInt(args[i++] as string, 10)
@@ -775,7 +802,7 @@ export const find: CommandHandler = async (ctx: CommandContext) => {
   // survives the trip through find unchanged. What the commands say on
   // stderr is find's own stderr: shown, never fed down a pipe.
   const executor: Executor = (argv, fs) => dispatchArgv(ctx, argv, fs)
-  const report: ExecReport = { stderr: [], batchFailed: false }
+  const report: ExecReport = { stderr: [], batchFailed: false, failed: false }
 
   const predicate = parseFindPredicates(predicateTokens, {
     stdout: ctx.stdout,
@@ -783,37 +810,89 @@ export const find: CommandHandler = async (ctx: CommandContext) => {
     report,
   })
   const actionPresent = hasAction(predicate)
+  // -delete implies -depth: a directory's contents before it.
+  if (predicateTokens.includes('-delete')) depthFirst = true
 
-  let items: FileInfo[]
-  try {
-    items = await ctx.fs.listDetailed(rootPath, { recursive: true })
-  } catch (e) {
-    throw new TerminalError(`find: ${describeError(e)}`)
-  }
-
-  const prefix = rootPath.replace(/\/$/, '')
-  for (const item of items) {
-    if (ctx.signal.aborted) throw new TerminalError('find: aborted')
-    // Depth is computed relative to the queried root — `find /a/b -maxdepth 1`
-    // matches direct children of `/a/b`, regardless of the root's own depth.
-    const rel = item.path.startsWith(`${prefix}/`) ? item.path.slice(prefix.length + 1) : item.name
-    const depth = rel.split('/').length
-    if (maxdepth !== null && depth > maxdepth) continue
-    if (mindepth !== null && depth < mindepth) continue
-    let matched: boolean
-    try {
-      matched = await predicate.matches(item, ctx.fs)
-    } catch (e) {
-      if (e instanceof TerminalError) throw e
+  for (const start of starts) {
+    const walk = await walkFrom(ctx.fs, start, maxdepth)
+    if (walk === null) {
+      report.stderr.push(`find: '${start}': No such file or directory`)
+      report.failed = true
       continue
     }
-    if (!matched) continue
-    if (!actionPresent) ctx.stdout.write(`${item.path}\n`)
+    // Pre-order lists a directory before its contents; reversed, every
+    // directory comes after them.
+    if (depthFirst) walk.reverse()
+    for (const [item, depth] of walk) {
+      if (ctx.signal.aborted) throw new TerminalError('find: aborted')
+      if (maxdepth !== null && depth > maxdepth) continue
+      if (mindepth !== null && depth < mindepth) continue
+      let matched: boolean
+      try {
+        matched = await predicate.matches(item, ctx.fs)
+      } catch (e) {
+        if (e instanceof TerminalError) throw e
+        continue
+      }
+      if (!matched) continue
+      if (!actionPresent) ctx.stdout.write(`${item.path}\n`)
+    }
   }
 
   await finalizeBatch(predicate, ctx.fs)
-  if (report.stderr.length === 0 && !report.batchFailed) return undefined
-  return { exitCode: report.batchFailed ? 1 : 0, stderr: report.stderr.join('\n') }
+  if (report.stderr.length === 0 && !report.batchFailed && !report.failed) return undefined
+  return {
+    exitCode: report.batchFailed || report.failed ? 1 : 0,
+    stderr: report.stderr.join('\n'),
+  }
+}
+
+/** A starting point and everything below it, in pre-order, each with
+ *  its depth (the start is 0), named from the start as typed; `null`
+ *  when the start doesn't exist. */
+async function walkFrom(
+  fs: FileSystem,
+  start: string,
+  maxdepth: number | null,
+): Promise<Array<[FileInfo, number]> | null> {
+  const isDir = await fs.isDir(start)
+  if (!isDir && !(await fs.exists(start))) return null
+  let meta: { size: number; createdAt: string; modifiedAt: string }
+  try {
+    meta = await fs.stat(start)
+  } catch {
+    meta = { size: 0, createdAt: '', modifiedAt: '' }
+  }
+  const trimmed = start.length > 1 ? start.replace(/\/+$/, '') : start
+  const name = trimmed.slice(trimmed.lastIndexOf('/') + 1) || trimmed
+  const out: Array<[FileInfo, number]> = [
+    [
+      {
+        name,
+        path: start,
+        size: isDir ? 0 : meta.size,
+        createdAt: meta.createdAt,
+        modifiedAt: meta.modifiedAt,
+        isDir,
+      },
+      0,
+    ],
+  ]
+  if (!isDir || maxdepth === 0) return out
+  let children: FileInfo[]
+  try {
+    children = await fs.listDetailed(start, { recursive: true })
+  } catch {
+    return out
+  }
+  const prefix = trimmed === '/' ? '/' : `${trimmed}/`
+  for (const child of children) {
+    // Depth from the start: `find /a/b -maxdepth 1` is /a/b's children,
+    // wherever /a/b is.
+    const rel = child.path.startsWith(prefix) ? child.path.slice(prefix.length) : child.name
+    out.push([child, rel.split('/').length])
+  }
+  return out
 }
 
 function describeError(e: unknown): string {

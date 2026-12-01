@@ -1,0 +1,98 @@
+[
+  {
+    "name": "a single-quoted word may end in $",
+    "script": "echo '$' 'a$' \"b$\" c$",
+    "cwd": "/w",
+    "stdout": "$ a$ b$ c$\n"
+  },
+  {
+    "name": "grep anchors at the end with $",
+    "script": "grep 'y$' a.txt; grep -c 'e$' a.txt",
+    "files": {
+      "/w/a.txt": "apple\nbanana\ncherry\napple\n"
+    },
+    "cwd": "/w",
+    "stdout": "cherry\n2\n"
+  },
+  {
+    "name": "xargs -I keeps $& and $` in an item literal",
+    "script": "echo 'a$&b$`c' | xargs -I{} echo {}",
+    "cwd": "/w",
+    "stdout": "a$&b$`c\n"
+  },
+  {
+    "name": "find -exec keeps $& in a path literal",
+    "script": "mkdir d && touch 'd/x$&y' && find d -name 'x*' -exec echo {} \\;",
+    "cwd": "/w",
+    "stdout": "d/x$&y\n"
+  },
+  {
+    "name": "tar archives relative paths from the current directory",
+    "script": "tar -cf t.tar a.txt d/x.py && tar -tf t.tar",
+    "files": {
+      "/w/d/x.py": "x\n",
+      "/w/d/sub/y.py": "y\n",
+      "/w/d/sub/z.md": "z\n",
+      "/w/a.txt": "apple\nbanana\ncherry\napple\n"
+    },
+    "cwd": "/w",
+    "stdout": "a.txt\nd/x.py\n"
+  },
+  {
+    "name": "tar extracts relative to the current directory",
+    "script": "tar -czf t.tgz d && rm -r d && tar -xzf t.tgz && cat d/sub/y.py",
+    "files": {
+      "/w/d/x.py": "x\n",
+      "/w/d/sub/y.py": "y\n",
+      "/w/d/sub/z.md": "z\n",
+      "/w/a.txt": "apple\nbanana\ncherry\napple\n"
+    },
+    "cwd": "/w",
+    "stdout": "y\n"
+  },
+  {
+    "name": "ls -F with no operand names entries plainly",
+    "script": "ls -F",
+    "files": {
+      "/w/d/x.py": "x\n",
+      "/w/d/sub/y.py": "y\n",
+      "/w/d/sub/z.md": "z\n",
+      "/w/a.txt": "apple\nbanana\ncherry\napple\n"
+    },
+    "cwd": "/w",
+    "stdout": "a.txt\nd/\n"
+  },
+  {
+    "name": "ls -S with no operand sorts by size, names plainly",
+    "script": "ls -S *.txt",
+    "files": {
+      "/w/big.txt": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "/w/mid.txt": "xxxxxxxxxxxxxxxxxxxx",
+      "/w/small.txt": "x"
+    },
+    "cwd": "/w",
+    "stdout": "big.txt\nmid.txt\nsmall.txt\n"
+  },
+  {
+    "name": "find -path matches the whole path, descendants included",
+    "script": "find d -path 'd/sub*' | sort",
+    "files": {
+      "/w/d/x.py": "x\n",
+      "/w/d/sub/y.py": "y\n",
+      "/w/d/sub/z.md": "z\n",
+      "/w/a.txt": "apple\nbanana\ncherry\napple\n"
+    },
+    "cwd": "/w",
+    "stdout": "d/sub\nd/sub/y.py\nd/sub/z.md\n"
+  },
+  {
+    "name": "diff -c marks changed lines with !",
+    "script": "diff -c a.txt b.txt | tail -n +3",
+    "files": {
+      "/w/a.txt": "one\ntwo\nthree\n",
+      "/w/b.txt": "one\nTWO\nthree\n"
+    },
+    "cwd": "/w",
+    "stdout": "***************\n*** 1,3 ****\n  one\n! two\n  three\n--- 1,3 ----\n  one\n! TWO\n  three\n"
+  }
+]

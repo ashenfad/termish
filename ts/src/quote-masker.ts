@@ -52,11 +52,13 @@ export function maskQuotes(text: string): MaskResult {
   return { masked, map }
 }
 
-/** Restore placeholders to their full original quoted form (with quotes). */
+/** Restore placeholders to their full original quoted form (with quotes).
+ *  Replacements here and below are functions: a replacement string would
+ *  read `$'`, `$&` and `` $` `` in the quoted text as patterns. */
 export function unmaskQuotes(text: string, map: ReadonlyMap<string, string>): string {
   let result = text
   for (const [token, original] of map) {
-    result = result.replaceAll(token, original)
+    result = result.replaceAll(token, () => original)
   }
   return result
 }
@@ -78,9 +80,9 @@ export function unmaskAndUnquote(text: string, map: ReadonlyMap<string, string>)
       let inner = original.slice(1, -1)
       if (quoteChar === '"') inner = inner.replaceAll('\\"', '"')
       else if (quoteChar === "'") inner = inner.replaceAll("\\'", "'")
-      result = result.replaceAll(token, inner)
+      result = result.replaceAll(token, () => inner)
     } else {
-      result = result.replaceAll(token, original)
+      result = result.replaceAll(token, () => original)
     }
   }
   return result

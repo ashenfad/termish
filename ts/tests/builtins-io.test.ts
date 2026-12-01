@@ -113,8 +113,14 @@ describe('printf', () => {
     await expect(execute('printf', new MemoryFS())).rejects.toThrow(TerminalError)
   })
 
-  it('unknown conversion is emitted verbatim and consumes no arg', async () => {
-    expect(await execute("printf '%q,%s' foo", new MemoryFS())).toBe('%q,foo')
+  it('refuses an unknown conversion before writing anything', async () => {
+    await expect(execute("printf 'a%Z' foo", new MemoryFS())).rejects.toThrow(
+      'printf: %Z: invalid conversion specification',
+    )
+  })
+
+  it('%q consumes its argument, as bash does', async () => {
+    expect(await execute("printf '%q,%s' foo", new MemoryFS())).toBe('foo,')
   })
 })
 

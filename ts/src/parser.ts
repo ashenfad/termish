@@ -54,6 +54,11 @@ const ASSIGNMENT_ADVICE =
   "variable assignment is not supported; write the value where it's used, or compute it in code"
 const BACKGROUND_ADVICE =
   "'&' is not supported: commands run one at a time, in order (for both outputs in one file, use > FILE 2>&1)"
+const CASE_END_ADVICE =
+  "';;' is not supported: it only ends a case branch, and case is not supported; separate commands with ';'"
+const HERE_STRING_ADVICE =
+  "'<<<' (a here-string) is not supported; pipe the text in instead (echo WORD | CMD)"
+const UNTERMINATED_QUOTE = 'unterminated quote: nothing closes this one'
 
 /** A word that assigns a variable, as bash reads one in command
  *  position (`N=3`, `X="a b"`). */
@@ -225,6 +230,8 @@ export function toScript(text: string): Script {
   const maskOrigin = traceMask(joined.text, masked, map)
   const toInput = (i: number): number =>
     extracted.origin[joined.origin[maskOrigin[i] as number] as number] as number
+  const open = unclosedQuote(masked)
+  if (open !== null) found.fail(toInput(open), UNTERMINATED_QUOTE)
   const { tokens, starts } = tokenize(masked, map)
   reportSubstitutions(tokens, starts, map, toInput, found)
   const script = parseTokens(
@@ -236,6 +243,23 @@ export function toScript(text: string): Script {
   )
   found.throwIfAny()
   return script
+}
+
+/** Where a quote opens that nothing closes: after masking, every
+ *  closed quote is a placeholder, so any quote character left (and not
+ *  escaped, nor in a comment) is one. */
+function unclosedQuote(masked: string): number | null {
+  for (let i = 0; i < masked.length; i++) {
+    const c = masked[i] as string
+    if (c === '\\') i++
+    else if (
+      c === '#' &&
+      (i === 0 || /\s/.test(masked[i - 1] as string) || WORD_BOUNDARY.has(masked[i - 1] as string))
+    ) {
+      while (i < masked.length && masked[i] !== '\n') i++
+    } else if (c === "'" || c === '"') return i
+  }
+  return null
 }
 
 /** Locate `<<` operators outside quoted spans on a command line.
@@ -520,7 +544,20 @@ function tokenize(
       continue
     }
 
-    // Multi-char operators (greedy, before single-char check).
+    // Multi-char operators (greedy, before single-char check). `<<<` and
+    // `;;` are tokens of their own only so the parser can refuse them.
+    if (text.startsWith('<<<', i)) {
+      starts.push(i)
+      tokens.push('<<<')
+      i += 3
+      continue
+    }
+    if (text.startsWith(';;', i)) {
+      starts.push(i)
+      tokens.push(';;')
+      i += 2
+      continue
+    }
     if (i + 1 < n) {
       const two = `${c}${text[i + 1]}`
       if (two === '&&' || two === '||' || two === '<<' || two === '>>' || two === '>&') {
@@ -675,6 +712,8 @@ function parseTokens(
   // (`> &`, `| & cat`): a background job, or bash's `&>`
   tokens.forEach((token, t) => {
     if (token === '&') found.add(at(t), BACKGROUND_ADVICE)
+    else if (token === ';;') found.add(at(t), CASE_END_ADVICE)
+    else if (token === '<<<') found.add(at(t), HERE_STRING_ADVICE)
   })
 
   let i = 0
@@ -691,7 +730,7 @@ function parseTokens(
     }
 
     // reported above; the script is read on
-    if (token === '&') continue
+    if (token === '&' || token === ';;' || token === '<<<') continue
 
     if (token === '|') {
       flushCommand()

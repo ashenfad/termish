@@ -412,28 +412,51 @@ function formatContextDiff(
   stdout.write(`*** ${pathA}\n`)
   stdout.write(`--- ${pathB}\n`)
   for (const h of hunks) {
-    stdout.write('***************\n')
-    // Source side
-    const aFrom = h.aStart + 1
-    const aTo = h.aStart + h.aCount
-    stdout.write(`*** ${aFrom},${aTo} ****\n`)
-    for (let k = h.startOp; k <= h.endOp; k++) {
-      const op = ops[k] as EditOp
-      if (op.type === 'insert') continue
-      const prefix = op.type === 'equal' ? '  ' : '- '
-      stdout.write(`${prefix}${ensureNewline(a[op.i as number] as string)}`)
+    // A run of changes that both deletes and inserts is a change, marked
+    // `!` on both sides; a run that only deletes is `-`, only inserts `+`.
+    const mark = new Map<number, string>()
+    let k = h.startOp
+    while (k <= h.endOp) {
+      if ((ops[k] as EditOp).type === 'equal') {
+        k++
+        continue
+      }
+      let end = k
+      while (end + 1 <= h.endOp && (ops[end + 1] as EditOp).type !== 'equal') end++
+      const run = ops.slice(k, end + 1)
+      const changed = run.some((o) => o.type === 'delete') && run.some((o) => o.type === 'insert')
+      for (let r = k; r <= end; r++) {
+        mark.set(r, changed ? '! ' : (ops[r] as EditOp).type === 'delete' ? '- ' : '+ ')
+      }
+      k = end + 1
     }
-    // Target side
-    const bFrom = h.bStart + 1
-    const bTo = h.bStart + h.bCount
-    stdout.write(`--- ${bFrom},${bTo} ----\n`)
-    for (let k = h.startOp; k <= h.endOp; k++) {
-      const op = ops[k] as EditOp
-      if (op.type === 'delete') continue
-      const prefix = op.type === 'equal' ? '  ' : '+ '
-      stdout.write(`${prefix}${ensureNewline(b[op.j as number] as string)}`)
+    const ofHunk = ops.slice(h.startOp, h.endOp + 1)
+    stdout.write('***************\n')
+    // A side with nothing removed (or nothing added) shows only its range.
+    stdout.write(`*** ${contextRange(h.aStart, h.aCount)} ****\n`)
+    if (ofHunk.some((o) => o.type === 'delete')) {
+      for (let r = h.startOp; r <= h.endOp; r++) {
+        const op = ops[r] as EditOp
+        if (op.type === 'insert') continue
+        stdout.write(`${mark.get(r) ?? '  '}${ensureNewline(a[op.i as number] as string)}`)
+      }
+    }
+    stdout.write(`--- ${contextRange(h.bStart, h.bCount)} ----\n`)
+    if (ofHunk.some((o) => o.type === 'insert')) {
+      for (let r = h.startOp; r <= h.endOp; r++) {
+        const op = ops[r] as EditOp
+        if (op.type === 'delete') continue
+        stdout.write(`${mark.get(r) ?? '  '}${ensureNewline(b[op.j as number] as string)}`)
+      }
     }
   }
+}
+
+/** A context diff's range: `first,last`, one number for a single line,
+ *  and the line before for an empty range. */
+function contextRange(start: number, count: number): string {
+  const first = count === 0 ? start : start + 1
+  return count <= 1 ? `${first}` : `${first},${first + count - 1}`
 }
 
 // ---------------------------------------------------------------------------

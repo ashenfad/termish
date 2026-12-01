@@ -17,7 +17,7 @@
 import type { CommandHandler } from '../context'
 import { TerminalError } from '../errors'
 import { describeFsError } from '../fs/errors'
-import { basename, dirname, joinPath, normalize } from '../fs/path'
+import { basename, dirname, joinPath, resolve } from '../fs/path'
 import type { FileSystem } from '../fs/protocol'
 import { parseArgs } from './_argparse'
 import { type TarEntry, readTar, writeTar } from './_tar'
@@ -226,9 +226,11 @@ export const tar: CommandHandler = async (ctx) => {
       throw new TerminalError('tar: no files specified for archive')
     }
     const entries: TarEntry[] = []
+    // Relative paths are read from the current directory, or from -C's
+    // (itself relative to the current one); the arcname stays as written.
+    const base = resolve(chdir ?? '.', ctx.fs.getcwd())
     for (const p of parsed.positional) {
-      // -C: lookup happens under chdir, but the arcname stays as written.
-      const lookup = normalize(joinPath(chdir ?? '', p))
+      const lookup = resolve(p, base)
       await collectTarEntries(ctx.fs, lookup, p, entries, verbose, ctx.stdout)
     }
     let bytes = writeTar(entries)
@@ -302,7 +304,7 @@ async function collectTarEntries(
   stdout: { write(s: string): void },
 ): Promise<void> {
   if (!(await fs.exists(filePath))) {
-    throw new TerminalError(`tar: ${filePath}: No such file or directory`)
+    throw new TerminalError(`tar: ${arcname}: Cannot stat: No such file or directory`)
   }
   const isDir = await fs.isDir(filePath)
   if (isDir) {
