@@ -202,6 +202,8 @@ def uniq(ctx: CommandContext) -> CommandResult | None:
 
     parsed, unknown = parser.parse_known_args(args)
     if unknown:
+        if not unknown[0].startswith("-"):
+            raise TerminalError(f"uniq: extra operand '{unknown[0]}'")
         raise TerminalError(f"uniq: unknown option: {unknown[0]}")
 
     # Read input

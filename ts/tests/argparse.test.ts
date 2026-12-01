@@ -126,7 +126,9 @@ describe('parseArgs — positional', () => {
     expect(() => parseArgs([], { minPositional: 1 }, 'test')).toThrow(/missing operand/)
   })
 
-  it('throws on too many positionals', () => {
-    expect(() => parseArgs(['a', 'b'], { maxPositional: 1 }, 'test')).toThrow(/too many/)
+  it('names the first operand too many, as GNU does', () => {
+    expect(() => parseArgs(['a', 'b'], { maxPositional: 1 }, 'test')).toThrow(
+      "test: extra operand 'b'",
+    )
   })
 })

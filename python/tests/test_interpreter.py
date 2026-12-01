@@ -91,7 +91,7 @@ def test_semicolon_raises_if_last_fails(fs):
     """If the last pipeline fails, the error is still raised."""
     with pytest.raises(TerminalError) as excinfo:
         execute_script(to_script("echo ok ; cd /nonexistent"), fs)
-    assert "cd: no such file" in str(excinfo.value)
+    assert "cd: /nonexistent: No such file or directory" in str(excinfo.value)
     assert "ok" in excinfo.value.partial_output
 
 
@@ -505,7 +505,7 @@ class TestConditionalOperators:
         """|| runs the second command when the first fails; the failure's
         diagnostic shows in the transcript first (terminal behavior)."""
         out = execute_script(to_script("cd /nonexistent || echo fallback"), fs)
-        assert out == "cd: no such file or directory: /nonexistent\nfallback\n"
+        assert out == "cd: /nonexistent: No such file or directory\nfallback\n"
 
     def test_or_first_succeeds(self, fs):
         """|| skips the second command when the first succeeds."""
@@ -524,7 +524,7 @@ class TestConditionalOperators:
         """Semicolons always continue regardless of failure; the failure's
         diagnostic shows in the transcript."""
         out = execute_script(to_script("cd /nonexistent ; echo yes"), fs)
-        assert out == "cd: no such file or directory: /nonexistent\nyes\n"
+        assert out == "cd: /nonexistent: No such file or directory\nyes\n"
 
     def test_mixed_operators(self, fs):
         out = execute_script(to_script("echo a ; echo b && echo c"), fs)

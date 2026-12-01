@@ -43,6 +43,7 @@ from .commands import file as file_mod
 from .commands import io as io_cmds
 from .commands import jq as jq_cmd
 from .commands import sed as sed_cmd
+from .commands._fserr import error_text
 from .commands._util import resolve_path
 from .pathglob import expand as expand_pathname
 from .pathglob import has_magic
@@ -374,7 +375,7 @@ def _execute_pipeline(
                     try:
                         cmd_stdin = PipeStream(fs.read(path))
                     except Exception as e:
-                        raise TerminalError(f"{cmd_name}: {target}: {e}")
+                        raise TerminalError(f"{cmd_name}: {target}: {error_text(e)}")
 
         # Stderr routing — last stderr redirect wins (bash)
         stderr_redirect = next(
@@ -400,7 +401,7 @@ def _execute_pipeline(
                 try:
                     _write_to_file(path, data, r.type == ">>", fs)
                 except Exception as e:
-                    raise TerminalError(f"{cmd_name}: redirect failed: {e}")
+                    raise TerminalError(f"{cmd_name}: redirect failed: {error_text(e)}")
 
         def drain_partial() -> None:
             """Send a failing command's own stdout where it was sent.
@@ -496,7 +497,7 @@ def _execute_pipeline(
                         fs,
                     )
                 except Exception as e:
-                    raise TerminalError(f"{cmd_name}: redirect failed: {e}")
+                    raise TerminalError(f"{cmd_name}: redirect failed: {error_text(e)}")
 
         # A failure whose stderr went to a file still aborts the pipeline
         # (silently — its diagnostic was consumed by the redirect).  A
@@ -709,6 +710,6 @@ def _expand_args(
 
 
 def _write_to_file(path: str, content: bytes, append: bool, fs: FileSystem):
-    """Helper to write/append bytes to file."""
+    """Write or append a redirect's bytes."""
     mode = "a" if append else "w"
     fs.write(path, content, mode=mode)

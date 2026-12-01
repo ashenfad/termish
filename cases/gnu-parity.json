@@ -94,5 +94,307 @@
     },
     "cwd": "/w",
     "stdout": "***************\n*** 1,3 ****\n  one\n! two\n  three\n--- 1,3 ----\n  one\n! TWO\n  three\n"
+  },
+  {
+    "name": "find names a file given as a starting point",
+    "script": "touch a.txt && find a.txt",
+    "cwd": "/w",
+    "stdout": "a.txt\n"
+  },
+  {
+    "name": "ls names a directory's entries relative to it",
+    "script": "ls -F d; ls -F d/",
+    "files": {
+      "/w/d/x.py": "xxxxx\n",
+      "/w/d/sub/y.py": "y\n"
+    },
+    "cwd": "/w",
+    "stdout": "sub/\nx.py\nsub/\nx.py\n"
+  },
+  {
+    "name": "find . names entries under ./",
+    "script": "find . -name '*.py' | sort",
+    "files": {
+      "/w/d/x.py": "x\n",
+      "/w/d/sub/y.py": "y\n",
+      "/w/d/sub/z.md": "z\n",
+      "/w/a.txt": "apple\nbanana\ncherry\napple\n"
+    },
+    "cwd": "/w",
+    "stdout": "./d/sub/y.py\n./d/x.py\n"
+  },
+  {
+    "name": "find -path matches from the starting point",
+    "script": "find . -path '*sub*' | sort",
+    "files": {
+      "/w/d/x.py": "x\n",
+      "/w/d/sub/y.py": "y\n",
+      "/w/d/sub/z.md": "z\n",
+      "/w/a.txt": "apple\nbanana\ncherry\napple\n"
+    },
+    "cwd": "/w",
+    "stdout": "./d/sub\n./d/sub/y.py\n./d/sub/z.md\n"
+  },
+  {
+    "name": "find -maxdepth stops descending",
+    "script": "find . -maxdepth 1 -type f | sort",
+    "files": {
+      "/w/d/x.py": "x\n",
+      "/w/d/sub/y.py": "y\n",
+      "/w/d/sub/z.md": "z\n",
+      "/w/a.txt": "apple\nbanana\ncherry\napple\n"
+    },
+    "cwd": "/w",
+    "stdout": "./a.txt\n"
+  },
+  {
+    "name": "find -mindepth skips shallow entries",
+    "script": "find . -mindepth 3 | sort",
+    "files": {
+      "/w/d/x.py": "x\n",
+      "/w/d/sub/y.py": "y\n",
+      "/w/d/sub/z.md": "z\n",
+      "/w/a.txt": "apple\nbanana\ncherry\napple\n"
+    },
+    "cwd": "/w",
+    "stdout": "./d/sub/y.py\n./d/sub/z.md\n"
+  },
+  {
+    "name": "find -size counts 512-byte blocks, rounded up",
+    "script": "find . -type f -size -1 | sort; find . -type f -size 1 | sort; find . -type f -size +1 | sort",
+    "files": {
+      "/w/empty": "",
+      "/w/small": "xxxxxxxxxx",
+      "/w/big": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    },
+    "cwd": "/w",
+    "stdout": "./empty\n./small\n./big\n"
+  },
+  {
+    "name": "find -size takes c, k and M suffixes",
+    "script": "find . -type f -size -11c | sort; find . -type f -size +1k | sort",
+    "files": {
+      "/w/empty": "",
+      "/w/small": "xxxxxxxxxx",
+      "/w/big": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    },
+    "cwd": "/w",
+    "stdout": "./empty\n./small\n./big\n"
+  },
+  {
+    "name": "mv moves several sources into a directory",
+    "script": "mv a.txt b.txt d && ls d",
+    "files": {
+      "/w/a.txt": "a\n",
+      "/w/b.txt": "b\n",
+      "/w/d/c.txt": "c\n"
+    },
+    "cwd": "/w",
+    "stdout": "a.txt\nb.txt\nc.txt\n"
+  },
+  {
+    "name": "grep --include limits a recursive search",
+    "script": "grep -rl x --include='*.py' . | sort",
+    "files": {
+      "/w/d/x.py": "x\n",
+      "/w/d/sub/y.py": "y\n",
+      "/w/d/sub/z.md": "z\n",
+      "/w/a.txt": "apple\nbanana\ncherry\napple\n"
+    },
+    "cwd": "/w",
+    "stdout": "./d/x.py\n"
+  },
+  {
+    "name": "grep --exclude skips matching files",
+    "script": "grep -rl . --exclude='*.py' d | sort",
+    "files": {
+      "/w/d/x.py": "x\n",
+      "/w/d/sub/y.py": "y\n",
+      "/w/d/sub/z.md": "z\n",
+      "/w/a.txt": "apple\nbanana\ncherry\napple\n"
+    },
+    "cwd": "/w",
+    "stdout": "d/sub/z.md\n"
+  },
+  {
+    "name": "ls of a missing path exits 2",
+    "script": "ls nope",
+    "cwd": "/w",
+    "stdout": "",
+    "error": "cannot access 'nope'",
+    "exitCode": 2
+  },
+  {
+    "name": "printf widths, precision and flags",
+    "script": "printf '%5.2f|%-4s|%x|%03d|%+d|%10s|\\n' 3.14159 ab 255 7 5 r",
+    "cwd": "/w",
+    "stdout": " 3.14|ab  |ff|007|+5|         r|\n"
+  },
+  {
+    "name": "printf integer conversions",
+    "script": "printf '%i %u %o %X %#x %#o\\n' 5 6 8 255 255 8",
+    "cwd": "/w",
+    "stdout": "5 6 10 FF 0xff 010\n"
+  },
+  {
+    "name": "printf float conversions",
+    "script": "printf '%e %E %g %G %.3f\\n' 1234.5 2.5 0.0001 1e10 2",
+    "cwd": "/w",
+    "stdout": "1.234500e+03 2.500000E+00 0.0001 1E+10 2.000\n"
+  },
+  {
+    "name": "printf %c, %b and precision on strings",
+    "script": "printf '%c|%.3s|%b' hello abcdef 'x\\ny\\n'",
+    "cwd": "/w",
+    "stdout": "h|abc|x\ny\n"
+  },
+  {
+    "name": "printf %q quotes for the shell",
+    "script": "printf '%q\\n' 'a b' \"it's\"",
+    "cwd": "/w",
+    "stdout": "a\\ b\nit\\'s\n"
+  },
+  {
+    "name": "printf takes width from *",
+    "script": "printf '%*d|%-*s|\\n' 5 3 4 ab",
+    "cwd": "/w",
+    "stdout": "    3|ab  |\n"
+  },
+  {
+    "name": "printf reuses the format for extra arguments",
+    "script": "printf '%s-%s\\n' a b c",
+    "cwd": "/w",
+    "stdout": "a-b\nc-\n"
+  },
+  {
+    "name": "printf treats a bad number as 0 and fails",
+    "script": "printf '%d|\\n' abc",
+    "cwd": "/w",
+    "stdout": "0|\n",
+    "error": "abc: invalid number",
+    "exitCode": 1
+  },
+  {
+    "name": "an unterminated single quote is a parse error",
+    "script": "echo 'abc",
+    "cwd": "/w",
+    "error": "unterminated quote"
+  },
+  {
+    "name": "an unterminated double quote is a parse error",
+    "script": "echo \"abc",
+    "cwd": "/w",
+    "error": "unterminated quote"
+  },
+  {
+    "name": ";; is a parse error",
+    "script": "echo a ;; echo b",
+    "cwd": "/w",
+    "error": "';;' is not supported"
+  },
+  {
+    "name": "a here-string is refused",
+    "script": "cat <<< hi",
+    "cwd": "/w",
+    "error": "'<<<' (a here-string) is not supported"
+  },
+  {
+    "name": "a background & is refused",
+    "script": "echo hi &",
+    "cwd": "/w",
+    "error": "'&' is not supported"
+  },
+  {
+    "name": "&> is refused",
+    "script": "echo hi &> o",
+    "cwd": "/w",
+    "error": "'&' is not supported"
+  },
+  {
+    "name": "<<- is refused",
+    "script": "cat <<-EOF\n\tx\nEOF",
+    "cwd": "/w",
+    "error": "'<<-' (a heredoc that strips tabs) is not supported"
+  },
+  {
+    "name": "find lists its starting point first",
+    "script": "find d | sort; find d -type d | sort",
+    "files": {
+      "/w/d/x.py": "x\n",
+      "/w/d/sub/y.py": "y\n",
+      "/w/a.txt": "a\n"
+    },
+    "cwd": "/w",
+    "stdout": "d\nd/sub\nd/sub/y.py\nd/x.py\nd\nd/sub\n"
+  },
+  {
+    "name": "find -maxdepth 0 is the starting point alone",
+    "script": "find . -maxdepth 0; find d -maxdepth 0 -type f",
+    "files": {
+      "/w/d/x.py": "x\n",
+      "/w/d/sub/y.py": "y\n",
+      "/w/a.txt": "a\n"
+    },
+    "cwd": "/w",
+    "stdout": ".\n"
+  },
+  {
+    "name": "find takes several starting points",
+    "script": "find a.txt d -name '*.py' | sort",
+    "files": {
+      "/w/d/x.py": "x\n",
+      "/w/d/sub/y.py": "y\n",
+      "/w/a.txt": "a\n"
+    },
+    "cwd": "/w",
+    "stdout": "d/sub/y.py\nd/x.py\n"
+  },
+  {
+    "name": "find reports a missing starting point and searches the rest",
+    "script": "find a.txt nope",
+    "files": {
+      "/w/d/x.py": "x\n",
+      "/w/d/sub/y.py": "y\n",
+      "/w/a.txt": "a\n"
+    },
+    "cwd": "/w",
+    "stdout": "a.txt\n",
+    "exitCode": 1,
+    "error": "'nope': No such file or directory"
+  },
+  {
+    "name": "find -delete removes a directory's contents before it",
+    "script": "find d -delete; ls",
+    "files": {
+      "/w/d/x.py": "x\n",
+      "/w/d/sub/y.py": "y\n",
+      "/w/a.txt": "a\n"
+    },
+    "cwd": "/w",
+    "stdout": "a.txt\n"
+  },
+  {
+    "name": "find -delete reports a directory it can't delete",
+    "script": "find d -name sub -delete",
+    "files": {
+      "/w/d/x.py": "x\n",
+      "/w/d/sub/y.py": "y\n",
+      "/w/a.txt": "a\n"
+    },
+    "cwd": "/w",
+    "stdout": "",
+    "exitCode": 1,
+    "error": "cannot delete"
+  },
+  {
+    "name": "tar lists directories with a trailing slash",
+    "script": "tar -cf t.tar d && tar -tf t.tar | sort",
+    "files": {
+      "/w/d/x.py": "x\n",
+      "/w/d/sub/y.py": "y\n",
+      "/w/a.txt": "a\n"
+    },
+    "cwd": "/w",
+    "stdout": "d/\nd/sub/\nd/sub/y.py\nd/x.py\n"
   }
 ]

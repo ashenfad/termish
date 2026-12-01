@@ -149,7 +149,8 @@ class TestGzipComposes:
 
 class TestWcCounts:
     def test_wc_c_counts_bytes_of_an_octal_escape(self, fs):
-        assert execute(r"printf '\0101\n' | wc -c", fs) == "2\n"
+        # `\010`, `1` and the newline, as bash reads the format
+        assert execute(r"printf '\0101\n' | wc -c", fs) == "3\n"
 
     def test_wc_c_counts_bytes_not_characters(self, fs):
         assert execute("printf 'é\\n' | wc -c", fs) == "3\n"

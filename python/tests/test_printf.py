@@ -58,7 +58,10 @@ class TestEscapes:
         assert execute(r"printf '\r\a\b\f\v'", fs) == "\r\a\b\f\v"
 
     def test_octal_with_leading_zero(self, fs):
-        assert execute(r"printf '\0101'", fs) == "A"
+        # bash: in the format, octal is up to three digits, so `\0101` is
+        # `\010` then `1`; `\0NNN` is %b's form.
+        assert execute(r"printf '\0101'", fs) == "\b1"
+        assert execute(r"printf '%b' '\0101'", fs) == "A"
 
     def test_octal_without_leading_zero(self, fs):
         assert execute(r"printf '\101\102'", fs) == "AB"
@@ -67,7 +70,7 @@ class TestEscapes:
         assert execute(r"printf 'a\qb'", fs) == r"a\qb"
 
     def test_escapes_are_not_interpreted_in_arguments(self, fs):
-        # That would be %b, which is not supported: an argument is data.
+        # That is %b's job: under %s an argument is data.
         assert execute(r"printf '%s' 'a\nb'", fs) == r"a\nb"
 
     def test_double_quoted_format(self, fs):
@@ -103,7 +106,8 @@ class TestMissingArguments:
         assert execute(r"printf '%d\n'", fs) == "0\n"
 
     def test_char_consumes_empty(self, fs):
-        assert execute(r"printf '[%c]'", fs) == "[]"
+        # bash writes a NUL byte for a missing or empty %c argument
+        assert execute(r"printf '[%c]'", fs) == "[\0]"
 
 
 class TestInvalidNumber:
@@ -117,16 +121,19 @@ class TestInvalidNumber:
         out = execute(r"printf '%d\n' abc; echo exit=$?", fs)
         assert out == "0\nprintf: abc: invalid number\nexit=1\n"
 
-    def test_empty_argument_is_invalid(self, fs):
-        out = execute(r"printf '%d' '' || true", fs)
-        assert out == "0printf: : invalid number\n"
+    def test_empty_argument_is_zero(self, fs):
+        # bash takes an empty argument as 0, without a diagnostic
+        assert execute(r"printf '%d|%f' '' ''", fs) == "0|0.000000"
 
-    @pytest.mark.parametrize("operand", ["08", "09", "-08", "+019"])
-    def test_leading_zero_with_a_non_octal_digit_is_invalid(self, fs, operand):
+    @pytest.mark.parametrize(
+        "operand, prefix", [("08", "0"), ("09", "0"), ("-08", "0"), ("+019", "1")]
+    )
+    def test_leading_zero_with_a_non_octal_digit_is_invalid(self, fs, operand, prefix):
         # bash: a leading zero makes the operand octal, and octal has no
         # 8 or 9, so this is an invalid number rather than decimal eight.
+        # It prints its octal prefix, as bash does.
         out = execute(rf"printf '%d\n' {operand}; echo exit=$?", fs)
-        assert out == f"0\nprintf: {operand}: invalid number\nexit=1\n"
+        assert out == f"{prefix}\nprintf: {operand}: invalid number\nexit=1\n"
 
     def test_the_substituted_zero_follows_a_redirect(self, fs):
         # bash writes the 0 to the file; only the diagnostic is shown
@@ -169,23 +176,21 @@ class TestUsageErrors:
     @pytest.mark.parametrize(
         "script, named",
         [
-            (r"printf '%f\n' 1.5", "%f"),
-            (r"printf '%5d\n' 1", "%5d"),
-            (r"printf '%-10s\n' a", "%-10s"),
-            (r"printf '%b\n' 'a\nb'", "%b"),
-            (r"printf '%x\n' 255", "%x"),
+            (r"printf '%Z\n' 1.5", "%Z"),
+            (r"printf '%5k\n' 1", "%5k"),
             (r"printf 'abc%'", "%"),
         ],
     )
-    def test_unsupported_conversion(self, fs, script, named):
+    def test_invalid_conversion(self, fs, script, named):
         with pytest.raises(TerminalError) as exc:
             execute(script, fs)
-        assert str(exc.value).startswith(f"printf: {named}:")
+        assert f"printf: {named}: invalid conversion specification" in str(exc.value)
         assert exc.value.exit_code == 1
 
-    def test_unsupported_conversion_stops_the_script(self, fs):
-        out = execute(r"printf '%q' x || echo rescued", fs)
-        assert out == "printf: %q: unsupported conversion\nrescued\n"
+    def test_invalid_conversion_writes_what_came_before(self, fs):
+        # bash writes the text before the bad conversion, then fails
+        out = execute(r"printf 'abc%Z' x || echo rescued", fs)
+        assert out == "abcprintf: %Z: invalid conversion specification\nrescued\n"
 
 
 class TestRedirectsAndPipes:

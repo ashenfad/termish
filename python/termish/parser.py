@@ -40,12 +40,28 @@ _SUBSTITUTION_ADVICE = (
     "Command substitution '$(...)' is not supported; run the inner command separately"
 )
 _ARITHMETIC_ADVICE = (
-    "arithmetic expansion $((...)) is not supported; compute it in run_python"
+    "arithmetic expansion $((...)) is not supported; compute it in code"
 )
 _ASSIGNMENT_ADVICE = (
     "variable assignment is not supported; "
-    "write the value where it's used, or compute it in run_python"
+    "write the value where it's used, or compute it in code"
 )
+_BACKGROUND_ADVICE = (
+    "'&' is not supported: commands run one at a time, in order "
+    "(for both outputs in one file, use > FILE 2>&1)"
+)
+_CASE_END_ADVICE = (
+    "';;' is not supported: it only ends a case branch, and case is not "
+    "supported; separate commands with ';'"
+)
+_HERE_STRING_ADVICE = (
+    "'<<<' (a here-string) is not supported; pipe the text in instead (echo WORD | CMD)"
+)
+_HEREDOC_DASH_ADVICE = (
+    "'<<-' (a heredoc that strips tabs) is not supported; "
+    "use '<<', whose closing delimiter may be indented"
+)
+_UNTERMINATED_QUOTE = "unterminated quote: nothing closes this one"
 
 #: A word that assigns a variable, as bash reads one in command position
 #: (``N=3``, ``X="a b"``).
@@ -301,6 +317,8 @@ def _extract_heredocs(
         # rewrite right-to-left so positions stay valid
         for pos in reversed(ops):
             here = origin[pos]
+            if line[pos + 2 : pos + 3] == "-":
+                found.fail(here, _HEREDOC_DASH_ADVICE)
             j = pos + 2
             while j < len(line) and line[j] in " \t":
                 j += 1
@@ -445,6 +463,21 @@ def _token_starts(text: str, lexer: shlex.shlex) -> list[int]:
     return starts
 
 
+def _unclosed_quote(masked: str) -> int | None:
+    """Where a quote opens that nothing closes, in quote-masked text
+    (comments already dropped): any quote character left, not escaped."""
+    i = 0
+    while i < len(masked):
+        c = masked[i]
+        if c == "\\":
+            i += 2
+            continue
+        if c in "'\"":
+            return i
+        i += 1
+    return None
+
+
 def to_script(text: str) -> Script:
     """
     Parse a command string into a Script AST node.
@@ -498,6 +531,12 @@ def to_script(text: str) -> Script:
             for index, message in _substitutions(original):
                 found.add(at + index, message)
 
+    # Every closed quote is now a placeholder, so a quote character left
+    # (and not escaped) opens one that nothing closes.
+    open_quote = _unclosed_quote(masked_text)
+    if open_quote is not None:
+        found.fail(to_input(open_quote), _UNTERMINATED_QUOTE)
+
     # Configure shlex to handle shell punctuation as separate tokens
     # punctuation_chars=True ensures "ls|grep" becomes ["ls", "|", "grep"]
     lexer = shlex.shlex(
@@ -529,6 +568,19 @@ def to_script(text: str) -> Script:
     starts = _token_starts(masked_text, lexer)
     if len(starts) != len(tokens):
         starts = [0] * len(tokens)
+
+    # Operators termish refuses. shlex groups a run of operator
+    # characters into one token (";;", "&>", "<<<"); an escaped one
+    # ("\&") is a word, told apart by the backslash where it starts.
+    for t, token in enumerate(tokens):
+        if masked_text[starts[t] : starts[t] + 1] == "\\":
+            continue
+        if token == ";;":
+            found.add(to_input(starts[t]), _CASE_END_ADVICE)
+        elif token.startswith("<<<"):
+            found.add(to_input(starts[t]), _HERE_STRING_ADVICE)
+        elif "&" in token and token not in ("&&", ">&"):
+            found.add(to_input(starts[t]), _BACKGROUND_ADVICE)
 
     script = _parse_tokens(
         tokens, mask_map, heredocs, lambda t: to_input(starts[t]), found

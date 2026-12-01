@@ -255,16 +255,19 @@ export const tail: CommandHandler = async (ctx) => {
   const bytesLimit = parseIntegerFlag(parsed.flags.bytes, 0, 'tail', '-c')
   const byteMode = bytesLimit > 0
 
+  // The line count is checked before any file is read, so a bad one is
+  // reported as itself rather than as a file that couldn't be opened.
+  const linesValue = (parsed.flags.lines as string | undefined) ?? '10'
+  const fromStart = linesValue.startsWith('+')
+  const limit = Number.parseInt(fromStart ? linesValue.slice(1) : linesValue, 10)
+  if (!byteMode && (!/^\+?\d+$/.test(linesValue) || limit < 0)) {
+    throw new TerminalError(`tail: invalid number of lines: '${linesValue}'`)
+  }
+
   const writeFromContent = (content: Uint8Array): void => {
     if (byteMode) {
       ctx.stdout.writeBytes(content.subarray(Math.max(0, content.byteLength - bytesLimit)))
       return
-    }
-    const linesValue = (parsed.flags.lines as string | undefined) ?? '10'
-    const fromStart = linesValue.startsWith('+')
-    const limit = Number.parseInt(fromStart ? linesValue.slice(1) : linesValue, 10)
-    if (Number.isNaN(limit) || limit < 0) {
-      throw new TerminalError(`tail: invalid number of lines: '${linesValue}'`)
     }
     const lines = splitLines(content)
     const selected = fromStart

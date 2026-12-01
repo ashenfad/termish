@@ -180,7 +180,9 @@ class TestFindSize:
     def test_size_less_than(self, fs):
         fs.write("/small.txt", b"x")
         fs.write("/big.txt", b"x" * 2000)
-        out = execute_script(to_script("find / -size -1k -type f"), fs)
+        # Sizes count units rounded up, as GNU's do: 1 byte is 1k, so
+        # `-size -1k` would be only an empty file.
+        out = execute_script(to_script("find / -size -2k -type f"), fs)
         assert "small.txt" in out
         assert "big.txt" not in out
 
@@ -349,7 +351,8 @@ class TestFindExec:
             fs,
             commands=commands,
         )
-        assert out == "fail: broke\n/a.txt\nst=0\n"
+        # `/` is the starting point: not a file, so it's printed.
+        assert out == "fail: broke\n/\n/a.txt\nst=0\n"
         out = execute(
             "find / -type f -exec fail '{}' '+'; echo st=$?", fs, commands=commands
         )
