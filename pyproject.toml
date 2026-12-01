@@ -2,7 +2,7 @@
 name = "termish"
 version = "0.2.5"
 description = "Virtual terminal with shell-like commands over a pluggable filesystem."
-readme = "README.md"
+readme = "python/README.md"
 license = "MIT"
 authors = [
     {name = "ashenfad"},
