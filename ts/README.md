@@ -1,6 +1,8 @@
 # @agex-ts/termish
 
-Pure-TypeScript shell parser + builtin commands operating over an async `FileSystem`. The TypeScript counterpart of Python's [`termish`](https://github.com/ashenfad/termish), from the same repository and the same shared cases, redesigned around async storage so it composes with browser-side and Node-side filesystems alike.
+Pure-TypeScript shell parser + builtin commands operating over an async `FileSystem`, so it composes with browser-side and Node-side filesystems alike.
+
+This is the TypeScript package. Its Python counterpart, [`termish`](https://pypi.org/project/termish/), lives in the [same repository](https://github.com/ashenfad/termish) and runs the same shared cases; it adds `jq`, and its filesystem protocol is synchronous.
 
 > **Status:** Pre-alpha. Public API is unstable; pin a specific minor version.
 
@@ -130,7 +132,7 @@ maps Node's codes.
 | Adapter | Sub-path | When to reach for it |
 |---|---|---|
 | `MemoryFS` | `@agex-ts/termish/fs/memory` | Tests, ephemeral use, browser-side state with no persistence |
-| `RealFS` | `@agex-ts/termish/fs/real` | Node only: `new RealFS({ root })` makes an absolute, existing host directory the virtual `/`, and refuses paths that would leave it |
+| `RealFS` | `@agex-ts/termish/fs/real` | Node only: `new RealFS({ root })` makes an absolute, existing host directory the virtual `/` (a Windows path too), and refuses with `EACCES` any path that would leave it, through a symbolic link included |
 | `KvgitFS` | `@agex-ts/termish/fs/kvgit` | Files in a `@agex-ts/kvgit` `Worktree` (`new KvgitFS(worktree, { cwd? })`, on a repository opened with `fileRecordCodec`, or `polymorphicCodec` to keep other values beside them); `.worktree` to commit. Install `@agex-ts/kvgit` beside it |
 
 `@agex-ts/termish/glob` has the glob matching the shell uses (`glob`,
