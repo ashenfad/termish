@@ -100,15 +100,19 @@ export const ls: CommandHandler = async (ctx) => {
         items = [...items].sort((a, b) => (b.modifiedAt ?? '').localeCompare(a.modifiedAt ?? ''))
       }
       if (flag('reverse')) items = [...items].reverse()
-      const suffix = (it: FileInfo): string => (flag('classify') && it.isDir ? '/' : '')
+      // An entry is named relative to the directory listed, as GNU does:
+      // `ls -F d` shows `x.py`, not `d/x.py`.
+      const prefix = path === '/' ? '/' : `${path.replace(/\/+$/, '')}/`
+      const name = (it: FileInfo): string =>
+        `${it.path.startsWith(prefix) ? it.path.slice(prefix.length) : it.name}${
+          flag('classify') && it.isDir ? '/' : ''
+        }`
       if (flag('long')) {
         for (const it of items) {
-          ctx.stdout.write(
-            longLine(it.isDir ? 'd' : '-', it.size, it.modifiedAt, `${it.path}${suffix(it)}`),
-          )
+          ctx.stdout.write(longLine(it.isDir ? 'd' : '-', it.size, it.modifiedAt, name(it)))
         }
       } else if (items.length > 0) {
-        ctx.stdout.write(`${items.map((it) => `${it.path}${suffix(it)}`).join('\n')}\n`)
+        ctx.stdout.write(`${items.map(name).join('\n')}\n`)
       }
       return
     }

@@ -219,10 +219,10 @@ describe('find — basics', () => {
     expect(lines.includes('/proj/a.ts')).toBe(true)
   })
 
-  it('-type d matches only directories', async () => {
+  it('-type d matches only directories, the starting point included', async () => {
     const fs = await setup()
     const out = await execute('find /proj -type d', fs)
-    expect(out.trim()).toBe('/proj/src')
+    expect(out.trim()).toBe('/proj\n/proj/src')
   })
 
   it('-size +N (bytes via c suffix) filters by size', async () => {

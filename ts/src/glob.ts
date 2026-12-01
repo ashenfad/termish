@@ -24,18 +24,27 @@ export function hasGlobChars(pattern: string): boolean {
   return /[*?[]/.test(pattern)
 }
 
+/** How `compileGlob` and `globMatch` treat `/`. */
+export interface GlobOptions {
+  /** Whether `*` and `?` stop at `/` (fnmatch's `FNM_PATHNAME`), with
+   *  `**` crossing it. Defaults to true; `find -path` turns it off, so
+   *  `*` matches any characters, slashes included. */
+  readonly pathname?: boolean
+}
+
 /**
  * Compile a glob pattern into an anchored regex. The regex matches a
  * full path *relative to* the longest non-glob prefix.
  */
-export function compileGlob(pattern: string): RegExp {
+export function compileGlob(pattern: string, opts: GlobOptions = {}): RegExp {
+  const pathname = opts.pathname ?? true
   let re = ''
   let i = 0
   while (i < pattern.length) {
     const c = pattern[i] as string
 
     // `**` matches anything including slashes.
-    if (c === '*' && pattern[i + 1] === '*') {
+    if (pathname && c === '*' && pattern[i + 1] === '*') {
       re += '.*'
       i += 2
       // Consume an optional trailing `/` so `**/foo` matches both
@@ -44,12 +53,12 @@ export function compileGlob(pattern: string): RegExp {
       continue
     }
     if (c === '*') {
-      re += '[^/]*'
+      re += pathname ? '[^/]*' : '.*'
       i++
       continue
     }
     if (c === '?') {
-      re += '[^/]'
+      re += pathname ? '[^/]' : '.'
       i++
       continue
     }
@@ -75,12 +84,12 @@ export function compileGlob(pattern: string): RegExp {
     re += c.replace(/[.+^${}()|\\]/g, '\\$&')
     i++
   }
-  return new RegExp(`^${re}$`)
+  return new RegExp(`^${re}$`, 's')
 }
 
 /** Pure pattern match — true iff `path` matches `pattern`. */
-export function globMatch(pattern: string, path: string): boolean {
-  return compileGlob(pattern).test(path)
+export function globMatch(pattern: string, path: string, opts: GlobOptions = {}): boolean {
+  return compileGlob(pattern, opts).test(path)
 }
 
 /**

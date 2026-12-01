@@ -119,7 +119,9 @@ export const xargs: CommandHandler = async (ctx) => {
     if (replace !== null) {
       for (const item of items) {
         if (ctx.signal.aborted) throw new TerminalError('xargs: aborted')
-        const subbed = cmdBaseArgs.map((a) => a.replaceAll(replace, item))
+        const subbed = cmdBaseArgs.map(
+          (a) => a.replaceAll(replace, () => item) /* a function: `$&` in item is literal */,
+        )
         await runOne(subbed)
       }
     } else if (maxArgs !== null) {

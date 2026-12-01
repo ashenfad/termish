@@ -7,7 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **TypeScript `compileGlob` and `globMatch` take `{ pathname: false }`,** under which `*` and `?` match `/`, as `fnmatch` does without `FNM_PATHNAME`.
+
 ### Changed
+- **TypeScript `printf` is C's, as bash runs it.** Flags, width, precision and `*`; `d i u o x X` as 64-bit integers; `e E f F g G`; `s c b q`. A bad number prints its numeric prefix and fails; an unknown conversion fails rather than printing as text.
+- **TypeScript `find` lists its starting points** (at depth 0), takes several, reports a missing one, and under `-delete` or `-depth` walks a directory's contents before it; a failed `-delete` is reported.
+- **TypeScript `find -size` counts units rounded up**, as GNU does, so `-size -1` is only an empty file; `b` and `w` units added.
+- **TypeScript refuses an unterminated quote, `;;` and `<<<`** with parse errors, where it ran them.
 - **The TypeScript conformance kit checks rename collisions and `mkdir` with `parents` through a file.** An adapter must refuse them and leave both sides untouched.
 
 ### Fixed
@@ -15,6 +22,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **TypeScript `RealFS` can be rooted at `/` or at a Windows path** (`C:\work`).
 - **TypeScript `KvgitFS` refuses `mkdir -p` through a file and colliding directory renames** (`ENOTDIR`, `ENOTEMPTY`, `EINVAL`, and `EISDIR` for a file onto a directory), as `MemoryFS` does.
 - **TypeScript `MemoryFS` and `KvgitFS` refuse to move the root** (`EINVAL`); `MemoryFS` reported success.
+- **TypeScript: a single-quoted word may end in `$`.** `grep 'foo$'` matched nothing, as `$'` in quoted text was read as a replacement pattern; `xargs -I` and `find -exec` items had the same flaw.
+- **TypeScript `tar` reads relative paths from the current directory,** or from `-C`'s, rather than from `/`.
+- **TypeScript `ls` names entries relative to the directory listed** under `-l`, `-F`, `-S` and `-t` (`x.py`, not `./x.py` or `d/x.py`).
+- **TypeScript `find -path` lets `*` and `?` match `/`,** so `d/sub*` reaches below `d/sub`.
+- **TypeScript `diff -c` marks changed lines with `!`,** and a side with nothing removed or added shows only its range, as GNU does.
 
 ## [0.2.5] - 2026-10-22
 

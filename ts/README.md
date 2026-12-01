@@ -106,11 +106,12 @@ a host's own commands included.
 - **GNU regexes:** `grep` and `sed` read POSIX BRE (`\+`, `\{n\}`,
   `\(...\)`, `\|`) unless given `-E`; `grep` exits 1 when nothing
   matches and 2 on an error.
-- **Refused, with advice:** loops, conditionals, `case`, function
-  definitions, variable assignment, `$(...)` and `$((...))`, and `&`
-  (a background job, or bash's `&>`) are parse errors that say where they are (line and column) and what to use
-  instead (xargs, `find -exec`, `&&` / `||`). Every one in a script is
-  reported at once, and nothing runs.
+- **Refused, with advice:** loops, conditionals, `case` (and `;;`),
+  function definitions, variable assignment, `$(...)` and `$((...))`,
+  here-strings (`<<<`), and `&` (a background job, or bash's `&>`) are
+  parse errors that say where they are (line and column) and what to use
+  instead (xargs, `find -exec`, `&&` / `||`), as is an unterminated
+  quote. Every one in a script is reported at once, and nothing runs.
 
 Heredoc bodies are extracted before tokenization, so quotes, pipes, redirects,
 and backslashes inside them are literal. Bare, single-quoted, and double-quoted
