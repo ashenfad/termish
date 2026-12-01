@@ -1,33 +1,150 @@
-name: Publish to PyPI
+name: Publish
+
+# A GitHub release publishes both packages from its tag, once the test
+# workflow passes on the same tag: the wheel and the sdist to PyPI, the
+# tarball to npm. Both registries trust this workflow by OIDC (a
+# trusted publisher on PyPI's `termish` and on npm's `@agex-ts/termish`,
+# each naming this repository and this file; npm's must allow
+# `npm publish`, which it doesn't by default), so no token is stored,
+# and each upload carries an attestation of the run that built it. A
+# registry that fails is retried by re-running its job alone; a version
+# once published can't be published again.
 
 on:
   release:
     types: [released]
 
+permissions:
+  contents: read
+
 jobs:
-  build:
+  # The tag names the version, and both packages must carry it: the
+  # Python package's (pyproject.toml) and the npm package's.
+  versions:
     runs-on: ubuntu-latest
+
     steps:
     - uses: actions/checkout@v4
 
-    - name: Set up Python
-      uses: actions/setup-python@v5
+    - uses: actions/setup-python@v5
       with:
         python-version: "3.12"
 
-    - name: Install build dependencies
+    - name: Check the versions against the tag
       run: |
-        python -m pip install --upgrade pip
-        pip install build twine
+        tag="${GITHUB_REF_NAME#v}"
+        py=$(python -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])")
+        npm=$(node -p "require('./ts/package.json').version")
+        echo "tag $tag, Python $py, npm $npm"
+        [ "$py" = "$tag" ] && [ "$npm" = "$tag" ]
 
-    - name: Build package
-      run: python -m build
+  # Every suite, as on a pull request: nothing is published from a tag
+  # whose tests fail.
+  test:
+    needs: versions
+    uses: ./.github/workflows/test.yml
 
-    - name: Check package
-      run: twine check dist/*
+  build-python:
+    needs: versions
+    runs-on: ubuntu-latest
 
+    steps:
+    - uses: actions/checkout@v4
+
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+
+    - name: Build the wheel and the sdist
+      run: |
+        python -m pip install --upgrade pip build twine
+        python -m build
+        twine check dist/*
+
+    - uses: actions/upload-artifact@v4
+      with:
+        name: python
+        path: dist/*
+
+  build-npm:
+    needs: versions
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ts
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - uses: pnpm/action-setup@v4
+      with:
+        version: 11.0.4
+
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 24
+        cache: pnpm
+        cache-dependency-path: ts/pnpm-lock.yaml
+
+    - name: Install dependencies
+      run: pnpm install --frozen-lockfile
+
+    # `pnpm pack` runs `prepare`, which builds dist/.
+    - name: Pack the tarball
+      run: pnpm pack --pack-destination "$RUNNER_TEMP/npm"
+
+    - uses: actions/upload-artifact@v4
+      with:
+        name: npm
+        path: ${{ runner.temp }}/npm/*.tgz
+
+  pypi:
+    needs: [build-python, test]
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/termish/
+    permissions:
+      id-token: write
+
+    steps:
+    - uses: actions/download-artifact@v4
+      with:
+        name: python
+        path: dist
+
+    # Each file is final once up; `skip-existing` lets a re-run after a
+    # partial upload send only the ones missing.
     - name: Upload to PyPI
-      env:
-        TWINE_USERNAME: __token__
-        TWINE_PASSWORD: ${{ secrets.PYPI_API_TOKEN }}
-      run: twine upload dist/*
+      uses: pypa/gh-action-pypi-publish@release/v1
+      with:
+        skip-existing: true
+
+  npm:
+    needs: [build-npm, test]
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+
+    steps:
+    - uses: actions/download-artifact@v4
+      with:
+        name: npm
+        path: npm
+
+    # `registry-url` writes the `.npmrc` the OIDC exchange authenticates
+    # against.
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 24
+        registry-url: https://registry.npmjs.org
+
+    # Trusted publishing needs npm 11.5.1 or later, and attaches the
+    # provenance attestation itself.
+    - name: Update npm
+      run: npm install -g npm@11
+
+    # The tarball's path starts with `./`: npm reads a bare `npm/<file>`
+    # as a GitHub repository, `owner/name`, and tries to clone it.
+    - name: Publish to npm
+      run: npm publish ./npm/*.tgz --access public
