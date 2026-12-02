@@ -28,6 +28,21 @@ const isBuiltin = (ctx: CommandContext, name: string): boolean => {
   return handler !== undefined && handler === BUILTINS.get(name)
 }
 
+/** What a command is, as bash's `type` says it: a builtin, or a
+ *  command the host added (termish has no PATH to name a file in). */
+const describeCommand = (ctx: CommandContext, name: string): string =>
+  `${name} is ${isBuiltin(ctx, name) ? 'a shell builtin' : 'a host command'}`
+
+/** `type NAME...` — what each command is; exit 1 if any doesn't exist. */
+export const type: CommandHandler = async (ctx) => {
+  const missing: string[] = []
+  for (const name of ctx.args) {
+    if (ctx.commands.has(name)) ctx.stdout.write(`${describeCommand(ctx, name)}\n`)
+    else missing.push(`type: ${name}: not found`)
+  }
+  return missing.length === 0 ? undefined : { exitCode: 1, stderr: missing.join('\n') }
+}
+
 /** `which NAME...` — each command that exists, by name; exit 1 if any doesn't. */
 export const which: CommandHandler = async (ctx) => {
   if (ctx.args.length === 0) throw new TerminalError('which: missing operand')

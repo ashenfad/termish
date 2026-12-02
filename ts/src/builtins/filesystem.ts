@@ -59,6 +59,62 @@ export const mkdir: CommandHandler = async (ctx) => {
 }
 
 // ---------------------------------------------------------------------------
+// rmdir
+// ---------------------------------------------------------------------------
+
+/**
+ * `rmdir [-p] [--ignore-fail-on-non-empty] DIR...` — remove empty
+ * directories, as GNU's does. A failure is reported and the next DIR
+ * tried; rmdir exits 1 if any failed. `-p` also removes each parent the
+ * removal leaves empty, stopping at the first it can't. The root is
+ * never removed.
+ */
+export const rmdir: CommandHandler = async (ctx) => {
+  const parsed = parseArgs(
+    ctx.args,
+    {
+      flags: {
+        parents: { aliases: ['-p', '--parents'] },
+        ignoreNonEmpty: { aliases: ['--ignore-fail-on-non-empty'] },
+      },
+      minPositional: 1,
+    },
+    'rmdir',
+  )
+  const ignoreNonEmpty = parsed.flags.ignoreNonEmpty === true
+  const errors: string[] = []
+  /** Remove one directory; whether it's gone. `what` names it in a
+   *  diagnostic (GNU says "directory 'a'" for a parent under -p). */
+  const remove = async (path: string, what: string): Promise<boolean> => {
+    if (resolve(path, ctx.fs.getcwd()) === '/') {
+      errors.push(`rmdir: failed to remove ${what}: Device or resource busy`)
+      return false
+    }
+    try {
+      await ctx.fs.rmdir(path)
+      return true
+    } catch (e) {
+      const notEmpty = (e as { code?: unknown } | null)?.code === 'ENOTEMPTY'
+      if (!(notEmpty && ignoreNonEmpty)) {
+        errors.push(`rmdir: failed to remove ${what}: ${describeError(e)}`)
+      }
+      return false
+    }
+  }
+  for (const path of parsed.positional) {
+    if (!(await remove(path, `'${path}'`)) || parsed.flags.parents !== true) continue
+    // Up through each parent the operand names, never `/` or `.`.
+    let current = path.replace(/\/+$/, '')
+    while (current.includes('/')) {
+      current = pathDirname(current)
+      if (current === '/' || current === '.') break
+      if (!(await remove(current, `directory '${current}'`))) break
+    }
+  }
+  return errors.length === 0 ? undefined : { exitCode: 1, stderr: errors.join('\n') }
+}
+
+// ---------------------------------------------------------------------------
 // ls
 // ---------------------------------------------------------------------------
 
