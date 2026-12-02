@@ -130,6 +130,12 @@ standard text (`cat: /x: No such file or directory`) whatever the
 filesystem. A host adapter should do the same; `describeFsError` also
 maps Node's codes.
 
+Writing a file into a directory that doesn't exist fails with `ENOENT`
+on every adapter here, as in bash, and the conformance kit checks it.
+That is the filesystem's call rather than the shell's: Python termish's
+`MemoryFS` (and monkeyfs's backends) create missing directories, so
+`echo x > new/f` succeeds there.
+
 | Adapter | Sub-path | When to reach for it |
 |---|---|---|
 | `MemoryFS` | `@agex-ts/termish/fs/memory` | Tests, ephemeral use, browser-side state with no persistence |

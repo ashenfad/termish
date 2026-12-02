@@ -153,6 +153,8 @@ class FileSystem(Protocol):
 
 `read` takes an optional byte range. `read(path)` returns the whole file, exactly as before; `read(path, offset, size)` returns at most `size` bytes starting at `offset`, with `size=-1` meaning "to the end". A read at or past the end of the file returns `b""`, and one that runs past the end is truncated rather than raising. A backend that can fetch a range -- a real file, an HTTP endpoint that answers 206, a block store -- can then serve a caller that wants a parquet footer without moving the parquet.
 
+Whether `write` creates missing parent directories is up to the filesystem; termish doesn't check the parent itself. `MemoryFS`, and monkeyfs's `VirtualFS` and `IsolatedFS`, create them, so `echo x > new/dir/f` succeeds where bash fails with `No such file or directory`. The TypeScript package's filesystems refuse such a write, as bash does.
+
 ### Conformance
 
 ```python
