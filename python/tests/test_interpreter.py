@@ -636,3 +636,33 @@ class TestNothingBelowAFile:
         with pytest.raises(TerminalError, match="Not a directory"):
             execute(command, fs)
         assert fs.isfile("/f") and not fs.isdir("/f")
+
+
+class TestRmdir:
+    def test_parents_walk_up_an_absolute_path_never_removing_the_root(self, fs):
+        execute("mkdir -p /a/b/c", fs)
+        assert execute("rmdir -p /a/b/c; ls /", fs) == ""
+
+    def test_reports_every_failure_and_removes_what_it_can(self, fs):
+        execute("mkdir -p /w/full /w/empty && touch /w/full/f", fs)
+        with pytest.raises(TerminalError) as exc:
+            execute("cd /w; rmdir nope full empty", fs)
+        assert exc.value.exit_code == 1
+        assert exc.value.stderr == (
+            "rmdir: failed to remove 'nope': No such file or directory\n"
+            "rmdir: failed to remove 'full': Directory not empty"
+        )
+        assert not fs.exists("/w/empty")
+
+
+class TestType:
+    def test_names_a_builtin_as_bash_does_and_a_host_command_as_one(self, fs):
+        def greet(ctx):
+            return None
+
+        out = execute("type echo greet", fs, commands={"greet": greet})
+        assert out == "echo is a shell builtin\ngreet is a host command\n"
+
+    def test_reports_each_name_it_cannot_find_and_exits_1(self, fs):
+        out = execute("type echo nope; echo rc=$?", fs)
+        assert out == "echo is a shell builtin\ntype: nope: not found\nrc=1\n"

@@ -408,5 +408,192 @@
     "script": "printf '%x|%u|%o|%X|%x\\n' 18446744073709551615 18446744073709551615 18446744073709551615 9223372036854775808 -9223372036854775809",
     "cwd": "/w",
     "stdout": "ffffffffffffffff|18446744073709551615|1777777777777777777777|8000000000000000|7fffffffffffffff\n"
+  },
+  {
+    "name": "rmdir removes an empty directory",
+    "script": "mkdir e && rmdir e && ls",
+    "files": {
+      "/w/d/f": "f\n",
+      "/w/a.txt": "a\n"
+    },
+    "cwd": "/w",
+    "stdout": "a.txt\nd\n"
+  },
+  {
+    "name": "rmdir takes a trailing slash",
+    "script": "mkdir z && rmdir z/ && ls",
+    "files": {
+      "/w/d/f": "f\n",
+      "/w/a.txt": "a\n"
+    },
+    "cwd": "/w",
+    "stdout": "a.txt\nd\n"
+  },
+  {
+    "name": "rmdir refuses a directory with something in it",
+    "script": "rmdir d",
+    "files": {
+      "/w/d/f": "f\n",
+      "/w/a.txt": "a\n"
+    },
+    "cwd": "/w",
+    "stdout": "",
+    "exitCode": 1,
+    "error": "rmdir: failed to remove 'd': Directory not empty"
+  },
+  {
+    "name": "rmdir refuses a missing path",
+    "script": "rmdir nope",
+    "files": {
+      "/w/d/f": "f\n",
+      "/w/a.txt": "a\n"
+    },
+    "cwd": "/w",
+    "stdout": "",
+    "exitCode": 1,
+    "error": "rmdir: failed to remove 'nope': No such file or directory"
+  },
+  {
+    "name": "rmdir refuses a file",
+    "script": "rmdir a.txt",
+    "files": {
+      "/w/d/f": "f\n",
+      "/w/a.txt": "a\n"
+    },
+    "cwd": "/w",
+    "stdout": "",
+    "exitCode": 1,
+    "error": "rmdir: failed to remove 'a.txt': Not a directory"
+  },
+  {
+    "name": "rmdir goes on past a failure and exits 1",
+    "script": "mkdir e; rmdir d e 2>/dev/null; echo rc=$?; ls",
+    "files": {
+      "/w/d/f": "f\n",
+      "/w/a.txt": "a\n"
+    },
+    "cwd": "/w",
+    "stdout": "rc=1\na.txt\nd\n"
+  },
+  {
+    "name": "rmdir needs an operand",
+    "script": "rmdir",
+    "files": {
+      "/w/d/f": "f\n",
+      "/w/a.txt": "a\n"
+    },
+    "cwd": "/w",
+    "stdout": "",
+    "exitCode": 1,
+    "error": "rmdir: missing operand"
+  },
+  {
+    "name": "rmdir never removes the root",
+    "script": "rmdir /",
+    "files": {
+      "/w/d/f": "f\n",
+      "/w/a.txt": "a\n"
+    },
+    "cwd": "/w",
+    "stdout": "",
+    "exitCode": 1,
+    "error": "rmdir: failed to remove '/': Device or resource busy"
+  },
+  {
+    "name": "rmdir -p removes each parent left empty",
+    "script": "mkdir -p p/q/r && rmdir -p p/q/r && ls",
+    "files": {
+      "/w/d/f": "f\n",
+      "/w/a.txt": "a\n"
+    },
+    "cwd": "/w",
+    "stdout": "a.txt\nd\n"
+  },
+  {
+    "name": "rmdir -p stops at a parent with something in it, and fails",
+    "script": "mkdir -p a/b/c a/x && rmdir -p a/b/c 2>/dev/null; echo rc=$?; ls a",
+    "files": {
+      "/w/d/f": "f\n",
+      "/w/a.txt": "a\n"
+    },
+    "cwd": "/w",
+    "stdout": "rc=1\nx\n"
+  },
+  {
+    "name": "rmdir -p names the parent it couldn't remove",
+    "script": "mkdir -p a/b/c a/x && rmdir -p a/b/c",
+    "files": {
+      "/w/d/f": "f\n",
+      "/w/a.txt": "a\n"
+    },
+    "cwd": "/w",
+    "stdout": "",
+    "exitCode": 1,
+    "error": "rmdir: failed to remove directory 'a': Directory not empty"
+  },
+  {
+    "name": "rmdir --ignore-fail-on-non-empty",
+    "script": "rmdir --ignore-fail-on-non-empty d; echo rc=$?; mkdir -p g/h g/i && rmdir -p --ignore-fail-on-non-empty g/h; echo rc=$?; ls g",
+    "files": {
+      "/w/d/f": "f\n",
+      "/w/a.txt": "a\n"
+    },
+    "cwd": "/w",
+    "stdout": "rc=0\nrc=0\ni\n"
+  },
+  {
+    "name": "type names a shell builtin",
+    "script": "type echo test",
+    "files": {
+      "/w/d/f": "f\n",
+      "/w/a.txt": "a\n"
+    },
+    "cwd": "/w",
+    "stdout": "echo is a shell builtin\ntest is a shell builtin\n"
+  },
+  {
+    "name": "type fails for what doesn't exist",
+    "script": "type nope",
+    "files": {
+      "/w/d/f": "f\n",
+      "/w/a.txt": "a\n"
+    },
+    "cwd": "/w",
+    "stdout": "",
+    "exitCode": 1,
+    "error": "type: nope: not found"
+  },
+  {
+    "name": "command -v names what exists and passes over what doesn't",
+    "script": "command -v echo nope; echo rc=$?",
+    "files": {
+      "/w/d/f": "f\n",
+      "/w/a.txt": "a\n"
+    },
+    "cwd": "/w",
+    "stdout": "echo\nrc=0\n"
+  },
+  {
+    "name": "command -v of nothing that exists prints nothing and fails",
+    "script": "command -v nope",
+    "files": {
+      "/w/d/f": "f\n",
+      "/w/a.txt": "a\n"
+    },
+    "cwd": "/w",
+    "stdout": "",
+    "exitCode": 1
+  },
+  {
+    "name": "mv refuses a directory onto a file",
+    "script": "mkdir dd && touch ff && mv dd ff",
+    "files": {
+      "/w/d/f": "f\n",
+      "/w/a.txt": "a\n"
+    },
+    "cwd": "/w",
+    "stdout": "",
+    "exitCode": 1,
+    "error": "mv: cannot overwrite non-directory 'ff' with directory 'dd'"
   }
 ]

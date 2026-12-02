@@ -142,6 +142,10 @@ HELP: dict[str, HelpEntry] = {
         "make directories",
         "mkdir [-p] DIR...",
     ),
+    "rmdir": HelpEntry(
+        "remove empty directories",
+        "rmdir [-p] [--ignore-fail-on-non-empty] DIR...",
+    ),
     "mv": HelpEntry(
         "move or rename files",
         "mv [-f | -n] SOURCE... DEST",
@@ -234,6 +238,10 @@ HELP: dict[str, HelpEntry] = {
     "which": HelpEntry(
         "say whether commands exist",
         "which NAME...",
+    ),
+    "type": HelpEntry(
+        "say what each command is",
+        "type NAME...",
     ),
     "xargs": HelpEntry(
         "run a command with arguments read from stdin",

@@ -110,6 +110,7 @@ BUILTINS: dict[str, CommandFunc] = {
     "pwd": filesystem.pwd,
     "cd": filesystem.cd,
     "mkdir": filesystem.mkdir,
+    "rmdir": filesystem.rmdir,
     "ls": filesystem.ls,
     "touch": filesystem.touch,
     "cp": filesystem.cp,
@@ -166,6 +167,7 @@ BUILTINS: dict[str, CommandFunc] = {
     # What's here
     "which": info.which,
     "command": info.command,
+    "type": info.type_,
     "help": info.help_cmd,
     # Control
     "true": control.true_cmd,

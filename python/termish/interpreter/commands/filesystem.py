@@ -2,6 +2,7 @@
 Filesystem commands for the terminal interpreter.
 """
 
+import errno
 import posixpath
 from typing import Any
 
@@ -72,6 +73,59 @@ def _human_readable_size(size: int) -> str:
             return f"{fsize:.1f}{unit}"
         fsize /= 1024
     return f"{fsize:.1f}P"
+
+
+def rmdir(ctx: CommandContext) -> CommandResult | None:
+    """``rmdir [-p] [--ignore-fail-on-non-empty] DIR...`` — remove empty
+    directories, as GNU's does. A failure is reported and the next DIR
+    tried; rmdir exits 1 if any failed. ``-p`` also removes each parent
+    the removal leaves empty, stopping at the first it can't. The root
+    is never removed."""
+    fs = ctx.fs
+    parser = CommandArgParser(prog="rmdir", add_help=False)
+    parser.add_argument("-p", "--parents", action="store_true")
+    parser.add_argument("--ignore-fail-on-non-empty", action="store_true")
+    parser.add_argument("paths", nargs="+")
+    parsed, unknown = parser.parse_known_intermixed_args(ctx.args)
+    if unknown:
+        raise TerminalError(f"rmdir: unknown option: {unknown[0]}")
+
+    errors: list[str] = []
+
+    def remove(path: str, what: str) -> bool:
+        """Remove one directory; whether it's gone. ``what`` names it in a
+        diagnostic (GNU says "directory 'a'" for a parent under -p)."""
+        if posixpath.normpath(posixpath.join(fs.getcwd(), path)) == "/":
+            errors.append(f"rmdir: failed to remove {what}: Device or resource busy")
+            return False
+        try:
+            fs.rmdir(path)
+        except OSError as e:
+            not_empty = e.errno == errno.ENOTEMPTY or "not empty" in str(e).lower()
+            if not (not_empty and parsed.ignore_fail_on_non_empty):
+                if not_empty:
+                    text = "Directory not empty"
+                elif fs.exists(path) and not fs.isdir(path):
+                    # a filesystem may call a file "no such directory"
+                    text = "Not a directory"
+                else:
+                    text = error_text(e)
+                errors.append(f"rmdir: failed to remove {what}: {text}")
+            return False
+        return True
+
+    for path in parsed.paths:
+        if not remove(path, f"'{path}'") or not parsed.parents:
+            continue
+        # Up through each parent the operand names, never "/" or ".".
+        current = path.rstrip("/")
+        while "/" in current:
+            current = posixpath.dirname(current)
+            if current in ("", "/", "."):
+                break
+            if not remove(current, f"directory '{current}'"):
+                break
+    return CommandResult(exit_code=1, stderr="\n".join(errors)) if errors else None
 
 
 def ls(ctx: CommandContext) -> CommandResult | None:
@@ -370,6 +424,10 @@ def mv(ctx: CommandContext) -> CommandResult | None:
             dst = posixpath.join(dst, posixpath.basename(src.rstrip("/")))
         if parsed.no_clobber and fs.exists(dst):
             continue  # silently skip
+        if fs.isdir(src) and fs.exists(dst) and not fs.isdir(dst):
+            raise TerminalError(
+                f"mv: cannot overwrite non-directory '{dst}' with directory '{src}'"
+            )
         if fs.isdir(src) and posixpath.normpath(dst).startswith(
             posixpath.normpath(src).rstrip("/") + "/"
         ):
