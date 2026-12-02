@@ -86,6 +86,13 @@ export const rmdir: CommandHandler = async (ctx) => {
   /** Remove one directory; whether it's gone. `what` names it in a
    *  diagnostic (GNU says "directory 'a'" for a parent under -p). */
   const remove = async (path: string, what: string): Promise<boolean> => {
+    // A path ending in `.` names the directory it's in, by a name that
+    // can't be removed: GNU refuses it before trying, so `rmdir .` never
+    // pulls the working directory out from under the shell.
+    if (path.replace(/\/+$/, '').split('/').pop() === '.') {
+      errors.push(`rmdir: failed to remove ${what}: Invalid argument`)
+      return false
+    }
     if (resolve(path, ctx.fs.getcwd()) === '/') {
       errors.push(`rmdir: failed to remove ${what}: Device or resource busy`)
       return false
@@ -103,11 +110,13 @@ export const rmdir: CommandHandler = async (ctx) => {
   }
   for (const path of parsed.positional) {
     if (!(await remove(path, `'${path}'`)) || parsed.flags.parents !== true) continue
-    // Up through each parent the operand names, never `/` or `.`.
-    let current = path.replace(/\/+$/, '')
+    // Up through each parent the operand names, its repeated slashes
+    // read as one (`a//b` is `a/b`), as GNU's does; never `/`, and a `.`
+    // reached on the way (`./m/n`) is refused like any other.
+    let current = path.replace(/\/{2,}/g, '/').replace(/(.)\/+$/, '$1')
     while (current.includes('/')) {
       current = pathDirname(current)
-      if (current === '/' || current === '.') break
+      if (current === '/') break
       if (!(await remove(current, `directory '${current}'`))) break
     }
   }

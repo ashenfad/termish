@@ -75,6 +75,27 @@ describe('rmdir', () => {
     expect(await execute('rmdir -p /a/b/c; ls /', fs)).toBe('')
   })
 
+  it('refuses a path ending in . before trying, as GNU does', async () => {
+    const fs = new MemoryFS()
+    await execute('mkdir -p /t/e /t/d', fs)
+    const out = await execute('cd /t/e; rmdir . ./ ../d/.; echo rc=$?; pwd; ls /t', fs)
+    expect(out).toBe(
+      "rmdir: failed to remove '.': Invalid argument\n" +
+        "rmdir: failed to remove './': Invalid argument\n" +
+        "rmdir: failed to remove '../d/.': Invalid argument\n" +
+        'rc=1\n/t/e\nd\ne\n',
+    )
+  })
+
+  it('-p reads repeated slashes as one, and refuses a . reached on the way', async () => {
+    const fs = new MemoryFS()
+    await execute('mkdir -p /t/a/b /t/m/n', fs)
+    expect(await execute('cd /t; rmdir -p a//b; echo rc=$?; ls', fs)).toBe('rc=0\nm\n')
+    expect(await execute('cd /t; rmdir -p ./m/n; echo rc=$?; ls', fs)).toBe(
+      "rmdir: failed to remove directory '.': Invalid argument\nrc=1\n",
+    )
+  })
+
   it('reports every failure and still removes what it can', async () => {
     const fs = new MemoryFS()
     await execute('mkdir -p /w/full /w/empty && touch /w/full/f', fs)
