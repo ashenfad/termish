@@ -95,6 +95,10 @@ export const HELP: Readonly<Record<string, HelpEntry>> = {
     usage: 'md5sum [-c] [FILE...]',
   },
   mkdir: { summary: 'make directories', usage: 'mkdir [-p] DIR...' },
+  rmdir: {
+    summary: 'remove empty directories',
+    usage: 'rmdir [-p] [--ignore-fail-on-non-empty] DIR...',
+  },
   mv: { summary: 'move or rename files', usage: 'mv [-f | -n] SOURCE... DEST' },
   paste: {
     summary: 'join lines of files side by side',
@@ -152,6 +156,7 @@ export const HELP: Readonly<Record<string, HelpEntry>> = {
   },
   wc: { summary: 'count lines, words and bytes', usage: 'wc [-l] [-w] [-c] [-m] [-L] [FILE...]' },
   which: { summary: 'say whether commands exist', usage: 'which NAME...' },
+  type: { summary: 'say what each command is', usage: 'type NAME...' },
   xargs: {
     summary: 'run a command with arguments read from stdin',
     usage: 'xargs [-0] [-n N | -I REPLACE] [-t] COMMAND [ARG...]',

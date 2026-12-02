@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **TypeScript `rmdir`** removes empty directories as GNU's does: `-p` for the parents it leaves empty, `--ignore-fail-on-non-empty`, GNU's messages, and never the root (#27).
+- **TypeScript `type`** says what each command is: `echo is a shell builtin`, or a host command; exit 1 for a name not found (#30).
 - **TypeScript `compileGlob` and `globMatch` take `{ pathname: false }`,** under which `*` and `?` match `/`, as `fnmatch` does without `FNM_PATHNAME`.
 
 ### Changed

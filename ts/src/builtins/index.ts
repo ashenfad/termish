@@ -16,9 +16,9 @@ import { bracket, test } from './conditional'
 import { false_, true_ } from './control'
 import { diff } from './diff'
 import { file } from './file'
-import { basename, cd, cp, dirname, ls, mkdir, mv, pwd, rm, touch } from './filesystem'
+import { basename, cd, cp, dirname, ls, mkdir, mv, pwd, rm, rmdir, touch } from './filesystem'
 import { du, realpath, stat } from './fsinfo'
-import { command, help, which } from './info'
+import { command, help, type, which } from './info'
 import { cat, echo, head, printf, tail, tee } from './io'
 import { comm, paste, rev, seq } from './lines'
 import { find, grep } from './search'
@@ -32,6 +32,7 @@ export const BUILTINS: ReadonlyMap<string, CommandHandler> = new Map<string, Com
   ['cd', cd],
   ['ls', ls],
   ['mkdir', mkdir],
+  ['rmdir', rmdir],
   ['touch', touch],
   ['cp', cp],
   ['mv', mv],
@@ -87,6 +88,7 @@ export const BUILTINS: ReadonlyMap<string, CommandHandler> = new Map<string, Com
   // What's here
   ['which', which],
   ['command', command],
+  ['type', type],
   ['help', help],
   // Control
   ['true', true_],

@@ -68,6 +68,27 @@ describe('mkdir', () => {
   })
 })
 
+describe('rmdir', () => {
+  it('-p walks up an absolute path, never removing the root', async () => {
+    const fs = new MemoryFS()
+    await execute('mkdir -p /a/b/c', fs)
+    expect(await execute('rmdir -p /a/b/c; ls /', fs)).toBe('')
+  })
+
+  it('reports every failure and still removes what it can', async () => {
+    const fs = new MemoryFS()
+    await execute('mkdir -p /w/full /w/empty && touch /w/full/f', fs)
+    const err = await execute('cd /w; rmdir nope full empty', fs).catch((e: unknown) => e)
+    expect(err).toBeInstanceOf(TerminalError)
+    expect((err as TerminalError).exitCode).toBe(1)
+    expect((err as TerminalError).stderr).toBe(
+      "rmdir: failed to remove 'nope': No such file or directory\n" +
+        "rmdir: failed to remove 'full': Directory not empty",
+    )
+    expect(await fs.exists('/w/empty')).toBe(false)
+  })
+})
+
 describe('ls', () => {
   async function setup(): Promise<MemoryFS> {
     const fs = new MemoryFS()

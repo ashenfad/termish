@@ -135,3 +135,16 @@ describe('strftime', () => {
     expect(strftime(new Date(Date.UTC(2026, 0, 1, 12)), '%I %p', true)).toBe('12 PM')
   })
 })
+
+describe('type', () => {
+  it('names a builtin as bash does, and a host command as one', async () => {
+    const greet: CommandHandler = async () => undefined
+    const out = await execute('type echo greet', new MemoryFS(), { commands: { greet } })
+    expect(out).toBe('echo is a shell builtin\ngreet is a host command\n')
+  })
+
+  it('reports each name it cannot find, and exits 1', async () => {
+    const out = await execute('type echo nope; echo rc=$?', new MemoryFS())
+    expect(out).toBe('echo is a shell builtin\ntype: nope: not found\nrc=1\n')
+  })
+})

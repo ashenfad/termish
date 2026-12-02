@@ -58,16 +58,16 @@ await execute('greet you | tr a-z A-Z', fs, { commands: { greet } })
 
 ### The builtins
 
-- **Files and paths:** `pwd`, `cd`, `ls`, `mkdir`, `touch`, `cp`, `mv`,
+- **Files and paths:** `pwd`, `cd`, `ls`, `mkdir`, `rmdir`, `touch`, `cp`, `mv`,
   `rm`, `basename`, `dirname`, `realpath`, `stat`, `du`, `file`
 - **Output:** `echo`, `printf`, `cat`, `head`, `tail`, `tee`
 - **Text:** `wc`, `sort`, `uniq`, `cut`, `tr`, `grep`, `sed`, `awk`,
   `diff`, `paste`, `comm`, `rev`, `find`, `xargs`
 - **Archives:** `gzip`, `gunzip`, `zcat`, `gzcat`, `tar`, `zip`, `unzip`
 - **Checksums, numbers and time:** `md5sum`, `sha256sum`, `seq`, `date`
-- **The shell:** `help`, `which`, `command`, `test`, `[`, `true`, `false`
+- **The shell:** `help`, `which`, `command`, `type`, `test`, `[`, `true`, `false`
 
-No `jq`, `ln`, `rmdir` or `mktemp`; `help` lists what a script can run,
+No `jq`, `ln` or `mktemp`; `help` lists what a script can run,
 a host's own commands included.
 
 ## The shell
