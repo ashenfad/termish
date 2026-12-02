@@ -63,13 +63,20 @@ export const command: CommandHandler = async (ctx) => {
   if (first === undefined) return undefined
   if (first === '-v' || first === '-V') {
     if (rest.length === 0) throw new TerminalError(`command: ${first}: missing operand`)
+    // As bash's: -v passes over a missing name in silence, -V names it,
+    // and either exits 1 only when no name exists.
     const missing: string[] = []
+    let found = 0
     for (const name of rest) {
-      if (!ctx.commands.has(name)) missing.push(`command: ${name}: not found`)
-      else if (first === '-v') ctx.stdout.write(`${name}\n`)
-      else ctx.stdout.write(`${name} is ${isBuiltin(ctx, name) ? 'a builtin' : 'a host command'}\n`)
+      if (!ctx.commands.has(name)) {
+        if (first === '-V') missing.push(`command: ${name}: not found`)
+        continue
+      }
+      found++
+      ctx.stdout.write(first === '-v' ? `${name}\n` : `${describeCommand(ctx, name)}\n`)
     }
-    return missing.length === 0 ? undefined : { exitCode: 1, stderr: missing.join('\n') }
+    if (found > 0 && missing.length === 0) return undefined
+    return { exitCode: found > 0 ? 0 : 1, stderr: missing.join('\n') }
   }
   if (first.startsWith('-')) throw new TerminalError(`command: unknown option: ${first}`)
   const handler = ctx.commands.get(first)

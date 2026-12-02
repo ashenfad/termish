@@ -1,4 +1,4 @@
-"""What's here: ``which``, ``command``, ``help``.
+"""What's here: ``which``, ``command``, ``type``, ``help``.
 
 They read the command table the script runs with, so a host's own
 commands show beside the builtins. A host command describes itself
@@ -41,6 +41,26 @@ def _help_of(name: str) -> HelpEntry | None:
     return HelpEntry(description, "") if isinstance(description, str) else None
 
 
+def _describe(name: str) -> str:
+    """What a command is, as bash's ``type`` says it: a builtin, or a
+    command the host added (termish has no PATH to name a file in)."""
+    kind = "a shell builtin" if _is_builtin(name) else "a host command"
+    return f"{name} is {kind}"
+
+
+def type_(ctx: CommandContext) -> CommandResult | None:
+    """``type NAME...`` — what each command is; exit 1 if any doesn't
+    exist."""
+    commands, _ = _commands()
+    missing: list[str] = []
+    for name in ctx.args:
+        if name in commands:
+            ctx.stdout.write(_describe(name) + "\n")
+        else:
+            missing.append(f"type: {name}: not found")
+    return CommandResult(exit_code=1, stderr="\n".join(missing)) if missing else None
+
+
 def which(ctx: CommandContext) -> CommandResult | None:
     """``which NAME...`` — each command that exists, by name; exit 1 if
     any doesn't."""
@@ -66,18 +86,20 @@ def command(ctx: CommandContext) -> CommandResult | None:
     if first in ("-v", "-V"):
         if not rest:
             raise TerminalError(f"command: {first}: missing operand")
+        # As bash's: -v passes over a missing name in silence, -V names
+        # it, and either exits 1 only when no name exists.
         missing: list[str] = []
+        found = 0
         for name in rest:
             if name not in commands:
-                missing.append(f"command: {name}: not found")
-            elif first == "-v":
-                ctx.stdout.write(f"{name}\n")
-            else:
-                kind = "a builtin" if _is_builtin(name) else "a host command"
-                ctx.stdout.write(f"{name} is {kind}\n")
-        return (
-            CommandResult(exit_code=1, stderr="\n".join(missing)) if missing else None
-        )
+                if first == "-V":
+                    missing.append(f"command: {name}: not found")
+                continue
+            found += 1
+            ctx.stdout.write((name if first == "-v" else _describe(name)) + "\n")
+        if found and not missing:
+            return None
+        return CommandResult(exit_code=0 if found else 1, stderr="\n".join(missing))
     if first.startswith("-"):
         raise TerminalError(f"command: unknown option: {first}")
     func = commands.get(first)

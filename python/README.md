@@ -12,7 +12,7 @@ This is the Python package. Its TypeScript counterpart, [`@agex-ts/termish`](htt
 - **Variable expansion** -- `$?` (last exit code), `$VAR` / `${VAR}` from an env dict; expands in unquoted and double-quoted contexts, literal in single quotes
 - **Binary-safe pipelines** -- pipes and redirects carry bytes, so `cat bin.dat > copy.dat` is byte-identical and `cat file.gz | zcat` works; text decoding happens at each command's own boundary, and the returned transcript is decoded once for display
 - **Terminal-faithful transcript** -- stderr diagnostics appear in the returned output when execution continues past a failure (`cmd; next`, `cmd || rescue`), like a real terminal screen; a failure with nothing after it raises `TerminalError`, whose `display_stderr` is what that failure showed on stderr (`""` when it failed silently or its stderr was redirected). Stderr redirects are honored: `2>file` captures, `2>/dev/null` suppresses, `2>&1` merges into the pipe (`cmd 2>&1 | head` works)
-- **53 builtins** -- ls, cat, echo, printf, grep, find, sed, awk, tr, sort, uniq, cut, wc, diff, tar, gzip, zip, jq, xargs, test/[, ... (the full list is [below](#builtin-commands))
+- **55 builtins** -- ls, cat, echo, printf, grep, find, sed, awk, tr, sort, uniq, cut, wc, diff, tar, gzip, zip, jq, xargs, test/[, ... (the full list is [below](#builtin-commands))
 - **Custom commands** -- inject your own command handlers alongside builtins; injected commands override builtins and compose in pipelines
 - **jq engine** -- built-in jq filter parser and evaluator (field access, pipes, functions, conditionals)
 - **Pluggable filesystem** -- `FileSystem` is a `typing.Protocol`; any object with the right methods works
@@ -177,13 +177,13 @@ That is not a coincidence, and it is a promise: termish's `FileSystem` protocol 
 
 | Category | Commands |
 |----------|----------|
-| Filesystem | `pwd`, `cd`, `mkdir`, `ls`, `touch`, `cp`, `mv`, `rm`, `basename`, `dirname` |
+| Filesystem | `pwd`, `cd`, `mkdir`, `rmdir`, `ls`, `touch`, `cp`, `mv`, `rm`, `basename`, `dirname` |
 | I/O | `echo`, `printf`, `cat`, `head`, `tail`, `tee` |
 | Search | `grep`, `find` |
 | Text | `wc`, `sort`, `uniq`, `cut`, `sed`, `awk`, `tr`, `seq`, `paste`, `comm`, `rev` |
 | Diff | `diff` |
 | Archive | `tar`, `gzip`, `gunzip`, `zcat`/`gzcat`, `zip`, `unzip` |
-| Meta | `xargs`, `which`, `command`, `help` |
+| Meta | `xargs`, `which`, `command`, `type`, `help` |
 | JSON | `jq` |
 | Inspection | `file`, `stat`, `du`, `realpath`, `md5sum`, `sha256sum` |
 | Time | `date` |

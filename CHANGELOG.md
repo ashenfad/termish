@@ -10,9 +10,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - **TypeScript `rmdir`** removes empty directories as GNU's does: `-p` for the parents it leaves empty, `--ignore-fail-on-non-empty`, GNU's messages, and never the root (#27).
 - **TypeScript `type`** says what each command is: `echo is a shell builtin`, or a host command; exit 1 for a name not found (#30).
+- **Python `rmdir` and `type`,** as TypeScript's (#27, #30).
 - **TypeScript `compileGlob` and `globMatch` take `{ pathname: false }`,** under which `*` and `?` match `/`, as `fnmatch` does without `FNM_PATHNAME`.
 
 ### Changed
+- **`command -v` passes over a missing name in silence, as bash's does,** and `command -v`/`-V` exit 1 only when no name exists; `command -V` says `a shell builtin`.
+- **Python `mv` of a directory onto a file says `cannot overwrite non-directory`,** as GNU's does.
 - **TypeScript `printf` is C's, as bash runs it.** Flags, width, precision and `*`; `d i u o x X` as 64-bit integers; `e E f F g G`; `s c b q`. A bad number prints its numeric prefix and fails; an unknown conversion fails rather than printing as text.
 - **TypeScript `find` lists its starting points** (at depth 0), takes several, reports a missing one, and under `-delete` or `-depth` walks a directory's contents before it; a failed `-delete` is reported.
 - **TypeScript `find -size` counts units rounded up**, as GNU does, so `-size -1` is only an empty file; `b` and `w` units added.

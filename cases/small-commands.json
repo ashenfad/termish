@@ -492,15 +492,15 @@
     "stdout": "cat\n"
   },
   {
-    "name": "command -v fails for what doesn't",
+    "name": "command -v prints nothing for what doesn't exist, and fails",
     "script": "command -v nope",
-    "error": "command: nope: not found",
-    "exitCode": 1
+    "exitCode": 1,
+    "stdout": ""
   },
   {
     "name": "command -V",
     "script": "command -V ls",
-    "stdout": "ls is a builtin\n"
+    "stdout": "ls is a shell builtin\n"
   },
   {
     "name": "command runs one",
@@ -526,6 +526,12 @@
     "name": "help for what doesn't exist",
     "script": "help nope",
     "error": "help: no such command: nope",
+    "exitCode": 1
+  },
+  {
+    "name": "command -V names what it can't find",
+    "script": "command -V nope",
+    "error": "command: nope: not found",
     "exitCode": 1
   }
 ]
