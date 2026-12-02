@@ -50,6 +50,10 @@ adapter (`RealFS`) and a kvgit worktree adapter (`KvgitFS`). Python's
 protocol matches [monkeyfs](https://github.com/ashenfad/monkeyfs)
 backends.
 
+Whether writing into a missing directory creates it is the filesystem's
+call, not the shell's: TypeScript's adapters refuse, as bash does, while
+Python's `MemoryFS` and monkeyfs's backends create it.
+
 ## Development
 
 ```bash
