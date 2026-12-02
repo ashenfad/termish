@@ -4,6 +4,7 @@ Filesystem commands for the terminal interpreter.
 
 import errno
 import posixpath
+import re
 from typing import Any
 
 from termish.context import CommandContext, CommandResult
@@ -95,6 +96,12 @@ def rmdir(ctx: CommandContext) -> CommandResult | None:
     def remove(path: str, what: str) -> bool:
         """Remove one directory; whether it's gone. ``what`` names it in a
         diagnostic (GNU says "directory 'a'" for a parent under -p)."""
+        # A path ending in "." names the directory it's in, by a name that
+        # can't be removed: GNU refuses it before trying, so `rmdir .`
+        # never pulls the working directory out from under the shell.
+        if path.rstrip("/").split("/")[-1] == ".":
+            errors.append(f"rmdir: failed to remove {what}: Invalid argument")
+            return False
         if posixpath.normpath(posixpath.join(fs.getcwd(), path)) == "/":
             errors.append(f"rmdir: failed to remove {what}: Device or resource busy")
             return False
@@ -117,11 +124,14 @@ def rmdir(ctx: CommandContext) -> CommandResult | None:
     for path in parsed.paths:
         if not remove(path, f"'{path}'") or not parsed.parents:
             continue
-        # Up through each parent the operand names, never "/" or ".".
-        current = path.rstrip("/")
+        # Up through each parent the operand names, its repeated slashes
+        # read as one (`a//b` is `a/b`), as GNU's does; never "/", and a
+        # "." reached on the way (`./m/n`) is refused like any other.
+        current = re.sub(r"/{2,}", "/", path)
+        current = current.rstrip("/") or current
         while "/" in current:
             current = posixpath.dirname(current)
-            if current in ("", "/", "."):
+            if current in ("", "/"):
                 break
             if not remove(current, f"directory '{current}'"):
                 break

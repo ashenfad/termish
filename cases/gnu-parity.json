@@ -595,5 +595,31 @@
     "stdout": "",
     "exitCode": 1,
     "error": "mv: cannot overwrite non-directory 'ff' with directory 'dd'"
+  },
+  {
+    "name": "rmdir refuses a path ending in .",
+    "script": "mkdir -p e/f && cd e/f && rmdir . ./ 2>/dev/null; echo rc=$?; cd .. && rmdir f/. 2>/dev/null; echo rc=$?; ls",
+    "cwd": "/w",
+    "stdout": "rc=1\nrc=1\nf\n"
+  },
+  {
+    "name": "rmdir names a path ending in . as an invalid argument",
+    "script": "mkdir e && cd e && rmdir .",
+    "cwd": "/w",
+    "stdout": "",
+    "exitCode": 1,
+    "error": "rmdir: failed to remove '.': Invalid argument"
+  },
+  {
+    "name": "rmdir -p reads repeated slashes as one",
+    "script": "mkdir -p a/b && rmdir -p a//b; echo rc=$?; ls",
+    "cwd": "/w",
+    "stdout": "rc=0\n"
+  },
+  {
+    "name": "rmdir -p refuses a . reached on the way",
+    "script": "mkdir -p m/n && rmdir -p ./m/n 2>/dev/null; echo rc=$?; ls",
+    "cwd": "/w",
+    "stdout": "rc=1\n"
   }
 ]
