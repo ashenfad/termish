@@ -46,7 +46,10 @@ def _run(case: dict) -> tuple[str, TerminalError | ParseError | None]:
         fs.chdir(case["cwd"])
     try:
         return execute_script(
-            to_script(case["script"]), fs, env=dict(case.get("env", {}))
+            to_script(case["script"]),
+            fs,
+            env=dict(case.get("env", {})),
+            pipefail=case.get("pipefail", False),
         ), None
     except ParseError as e:
         return "", e

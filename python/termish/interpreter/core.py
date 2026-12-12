@@ -182,6 +182,8 @@ def execute_script(
     fs: FileSystem,
     commands: Mapping[str, CommandFunc] | None = None,
     env: dict[str, str] | None = None,
+    *,
+    pipefail: bool = False,
 ) -> str:
     """
     Execute a full script and return the final stdout.
@@ -202,6 +204,8 @@ def execute_script(
             so handler mutations are visible to later commands and to
             the caller. Defaults to an empty environment. A host should
             set ``HOME``; ``$PWD`` is always the current directory.
+        pipefail: Run downstream commands after failures and use the
+            rightmost nonzero exit code as the pipeline status.
 
     Returns:
         The terminal transcript as a string: captured stdout, plus
@@ -217,11 +221,11 @@ def execute_script(
     # Only set the context var if commands is explicitly provided.
     # When None, nested calls inherit the parent's injected commands.
     if commands is None:
-        return _execute_script_inner(script, fs, env)
+        return _execute_script_inner(script, fs, env, pipefail)
 
     token = _injected_commands.set(commands)
     try:
-        return _execute_script_inner(script, fs, env)
+        return _execute_script_inner(script, fs, env, pipefail)
     finally:
         _injected_commands.reset(token)
 
@@ -234,7 +238,9 @@ def _diagnostic(e: TerminalError) -> str:
     return text
 
 
-def _execute_script_inner(script: Script, fs: FileSystem, env: dict[str, str]) -> str:
+def _execute_script_inner(
+    script: Script, fs: FileSystem, env: dict[str, str], pipefail: bool
+) -> str:
     """Inner execution loop (injected commands already set via context var)."""
     # The transcript accumulates bytes — whatever the commands actually
     # emitted — and is decoded once, at the end.  Diagnostics are text
@@ -265,7 +271,7 @@ def _execute_script_inner(script: Script, fs: FileSystem, env: dict[str, str]) -
         pending_diag = ""
 
         try:
-            _execute_pipeline(pipeline, fs, final_output, env, last_exit_code)
+            _execute_pipeline(pipeline, fs, final_output, env, last_exit_code, pipefail)
             last_succeeded = True
             last_error = None
             last_exit_code = 0
@@ -315,6 +321,7 @@ def _execute_pipeline(
     stdout: io.BytesIO,
     env: dict[str, str],
     last_exit_code: int,
+    pipefail: bool,
 ):
     """
     Execute a chain of commands.
@@ -324,10 +331,12 @@ def _execute_pipeline(
         return
 
     current_input: bytes | None = None
-    merged_failure: TerminalError | None = None
+    pending_failure: TerminalError | None = None
 
     last_stage = len(pipeline.commands) - 1
     for stage, cmd_node in enumerate(pipeline.commands):
+        if not pipefail:
+            pending_failure = None
         cmd_stdin = PipeStream(current_input or b"")
         cmd_stdout = PipeStream()
 
@@ -343,7 +352,6 @@ def _execute_pipeline(
         if not words:
             # The whole command expanded to nothing (`$EMPTY` alone):
             # a silent no-op, like zsh.  Redirects are not processed.
-            merged_failure = None
             current_input = b""
             continue
         cmd_name, expanded_args = words[0], words[1:]
@@ -443,25 +451,22 @@ def _execute_pipeline(
                 env=env,
             )
             result = cmd_func(ctx)
-            # A stage before the last that fails SILENTLY — grep that
-            # matched nothing, false — hands its output on and the
-            # pipeline goes on, as bash's does without pipefail: the
-            # pipeline's status is its last stage's. `grep x f | wc -l`
-            # prints 0. A failure with a diagnostic still stops it.
-            silent_mid = stage != last_stage and not result_stderr(result)
+            # By default a silent failure before the last stage (e.g.
+            # grep finding no match) passes its output on and is forgotten.
+            silent_mid = (
+                not pipefail and stage != last_stage and not result_stderr(result)
+            )
             if result is not None and result.exit_code != 0 and not silent_mid:
                 raise command_failure(cmd_name, result)
         except TerminalError as e:
-            if stderr_redirect is None:
-                drain_partial()
-                raise
             failure = e
         except Exception as e:
-            wrapped = TerminalError(f"{cmd_name}: execution error: {e}")
-            if stderr_redirect is None:
+            failure = TerminalError(f"{cmd_name}: execution error: {e}")
+
+        if failure is not None and stderr_redirect is None:
+            if not pipefail or stage == last_stage:
                 drain_partial()
-                raise wrapped
-            failure = wrapped
+                raise failure
 
         # This command's stderr text ('' if none / silent failure)
         if failure is not None:
@@ -476,9 +481,8 @@ def _execute_pipeline(
         # Route stderr
         if stderr_redirect is None:
             if err_text:
-                # Success with diagnostics (e.g. warnings): a terminal
-                # shows stderr on screen but never feeds it to the next
-                # pipe stage — write it straight to the transcript.
+                # Warnings and failures continued past are shown once,
+                # outside the pipe.
                 stdout.write(err_text.encode("utf-8"))
         elif stderr_redirect.type == "2>&1":
             # Merge into stdout: joins the pipe / transcript below.
@@ -501,15 +505,16 @@ def _execute_pipeline(
                 except Exception as e:
                     raise TerminalError(f"{cmd_name}: redirect failed: {error_text(e)}")
 
-        # A failure whose stderr went to a file still aborts the pipeline
-        # (silently — its diagnostic was consumed by the redirect).  A
-        # "2>&1" failure keeps the pipeline going so downstream stages see
-        # the merged text (the agent idiom ``cmd 2>&1 | head``); if it's
-        # the final stage, the failure resurfaces after the loop.
-        if failure is not None and stderr_redirect.type != "2>&1":
-            drain_partial()
-            raise TerminalError(failure.message, exit_code=failure.exit_code, stderr="")
-        merged_failure = failure  # only ever non-None for "2>&1"
+            # A file redirect consumed this diagnostic. In the default
+            # mode the command still stops its pipeline.
+            if failure is not None and not pipefail:
+                drain_partial()
+                raise TerminalError(
+                    failure.message, exit_code=failure.exit_code, stderr=""
+                )
+
+        if failure is not None:
+            pending_failure = failure
 
         # Capture output
         output_bytes = cmd_stdout.getvalue()
@@ -524,14 +529,11 @@ def _execute_pipeline(
     if current_input:
         stdout.write(current_input)
 
-    # A "2>&1" failure in the FINAL stage determines the pipeline's exit
-    # (bash without pipefail: earlier merged failures are superseded by
-    # later stages).  Its diagnostic already reached the transcript or an
-    # output redirect via the merge, so the raise itself is silent.
-    if merged_failure is not None:
+    # The diagnostic was already shown or redirected.
+    if pending_failure is not None:
         raise TerminalError(
-            merged_failure.message,
-            exit_code=merged_failure.exit_code,
+            pending_failure.message,
+            exit_code=pending_failure.exit_code,
             stderr="",
         )
 

@@ -45,6 +45,18 @@ output = execute('jq -r ".name" data.json', fs)
 print(output)  # alice
 ```
 
+## Pipeline status
+
+Pass `pipefail=True` to `execute` or `execute_script` to run downstream
+commands after a command fails and keep the rightmost nonzero exit code.
+That status controls `$?`, `&&` and `||`. Expansion and redirect errors can
+still stop execution. The option applies to one invocation.
+
+```python
+execute("false | cat; echo $?", fs)                 # "0\n"
+execute("false | cat; echo $?", fs, pipefail=True)  # "1\n"
+```
+
 ## Variables
 
 `$?` expands to the last pipeline's exit code. `$VAR` / `${VAR}` read from
