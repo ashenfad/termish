@@ -1,5 +1,10 @@
 # @agex-ts/termish
 
+## 0.5.0
+
+The TypeScript and Python packages now share a [release history](https://github.com/ashenfad/termish/blob/main/CHANGELOG.md).
+This release adds opt-in `pipefail`, `rmdir` and `type`, improves shell and command compatibility, and fixes filesystem adapter behavior.
+
 ## 0.4.0
 
 ### Minor Changes

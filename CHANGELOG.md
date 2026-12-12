@@ -5,7 +5,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.5.0] - 2026-12-11
+
+This is the first joint release of `termish` on PyPI and `@agex-ts/termish` on npm.
+Python advances from 0.2.5 and TypeScript from 0.4.0. Both now use the same
+version and run the shared shell cases in this repository.
 
 ### Added
 - **Opt-in `pipefail` in Python and TypeScript** keeps downstream commands running after a command fails and gives the pipeline the rightmost nonzero status. The default behavior is unchanged.

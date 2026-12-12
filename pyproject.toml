@@ -1,6 +1,6 @@
 [project]
 name = "termish"
-version = "0.2.5"
+version = "0.5.0"
 description = "Virtual terminal with shell-like commands over a pluggable filesystem."
 readme = "python/README.md"
 license = "MIT"
