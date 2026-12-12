@@ -24,6 +24,7 @@ interface Case {
   files?: Record<string, string>
   cwd?: string
   env?: Record<string, string>
+  pipefail?: boolean
   stdout?: string
   stdoutRegex?: string
   error?: string
@@ -45,7 +46,8 @@ async function run(c: Case): Promise<{ stdout: string; error: TerminalError | Pa
     await fs.chdir(c.cwd)
   }
   try {
-    return { stdout: await execute(c.script, fs, { env: { ...c.env } }), error: null }
+    const stdout = await execute(c.script, fs, { env: { ...c.env }, pipefail: c.pipefail ?? false })
+    return { stdout, error: null }
   } catch (e) {
     if (e instanceof ParseError) return { stdout: '', error: e }
     if (!(e instanceof TerminalError)) throw e

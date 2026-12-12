@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Opt-in `pipefail` in Python and TypeScript** keeps downstream commands running after a command fails and gives the pipeline the rightmost nonzero status. The default behavior is unchanged.
 - **TypeScript `rmdir`** removes empty directories as GNU's does: `-p` for the parents it leaves empty, `--ignore-fail-on-non-empty`, GNU's messages, and never the root (#27).
 - **TypeScript `type`** says what each command is: `echo is a shell builtin`, or a host command; exit 1 for a name not found (#30).
 - **Python `rmdir` and `type`,** as TypeScript's (#27, #30).

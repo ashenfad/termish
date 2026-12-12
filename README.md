@@ -25,6 +25,8 @@ Python's filesystem protocol is synchronous; TypeScript's is async.
 ## The shell
 
 - **Pipelines and lists:** `|`, `;`, `&&`, `||`, with exit codes and `$?`.
+  Hosts can enable `pipefail` per call to keep the rightmost nonzero
+  status even when the last command succeeds.
 - **Redirects:** `>`, `>>`, `<`, `2>`, `2>>`, `2>&1`, `/dev/null`, and
   literal heredocs (`<<EOF`). Pipes and redirects carry bytes, so binary
   files survive.

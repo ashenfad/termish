@@ -35,6 +35,8 @@ def execute(
     fs: FileSystem,
     commands: Mapping[str, CommandFunc] | None = None,
     env: dict[str, str] | None = None,
+    *,
+    pipefail: bool = False,
 ) -> str:
     """Parse and execute a shell script against a filesystem.
 
@@ -47,6 +49,8 @@ def execute(
             The dict is shared with command handlers via ``ctx.env``;
             mutations are visible to later commands and to the caller,
             so a long-lived dict carries state across execute() calls.
+        pipefail: Run downstream commands after failures and use the
+            rightmost nonzero exit code as the pipeline status.
 
     Returns:
         The terminal transcript as a string: captured stdout, plus
@@ -58,4 +62,6 @@ def execute(
         TerminalError: If the last executed pipeline fails.
         ParseError: If the script has invalid syntax.
     """
-    return execute_script(to_script(script_text), fs, commands=commands, env=env)
+    return execute_script(
+        to_script(script_text), fs, commands=commands, env=env, pipefail=pipefail
+    )

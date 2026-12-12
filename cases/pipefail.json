@@ -1,0 +1,54 @@
+[
+  {
+    "name": "silent failure is ignored by default",
+    "script": "false | cat; echo $?",
+    "stdout": "0\n"
+  },
+  {
+    "name": "nonzero status survives successful downstream stages",
+    "pipefail": true,
+    "script": "echo word | grep absent | cat | wc -l",
+    "stdout": "0\n",
+    "exitCode": 1
+  },
+  {
+    "name": "the rightmost failure controls lists and the next pipeline starts fresh",
+    "pipefail": true,
+    "script": "missing 2>/dev/null | false | cat && echo bad || echo $?; true | cat; echo $?",
+    "stdout": "1\n0\n"
+  },
+  {
+    "name": "an unmerged diagnostic bypasses the next command and appears once",
+    "pipefail": true,
+    "script": "missing | tr a-z A-Z || echo $?",
+    "stdout": "missing: command not found\n127\n"
+  },
+  {
+    "name": "a merged diagnostic goes through the pipe",
+    "pipefail": true,
+    "script": "missing 2>&1 | tr a-z A-Z",
+    "stdout": "MISSING: COMMAND NOT FOUND\n",
+    "exitCode": 127
+  },
+  {
+    "name": "file redirects keep the diagnostic separate and downstream writes still happen",
+    "pipefail": true,
+    "script": "missing 2>err | echo written >out; echo $?; cat out err",
+    "stdout": "127\nwritten\nmissing: command not found\n"
+  },
+  {
+    "name": "the last stage can replace a previous failure",
+    "pipefail": true,
+    "script": "false | missing 2>/dev/null",
+    "stdout": "",
+    "exitCode": 127
+  },
+  {
+    "name": "an empty expansion does not erase an earlier failure",
+    "pipefail": true,
+    "env": { "EMPTY": "" },
+    "script": "false | $EMPTY",
+    "stdout": "",
+    "exitCode": 1
+  }
+]
