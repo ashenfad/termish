@@ -21,7 +21,6 @@ const parseError = (script: string): ParseError => {
 
 describe('control flow', () => {
   it.each([
-    ['for', 'xargs or find -exec'],
     ['while', 'xargs or find -exec'],
     ['until', 'xargs or find -exec'],
     ['do', 'xargs or find -exec'],
@@ -42,11 +41,11 @@ describe('control flow', () => {
   })
 
   it('reports a loop once, not once per keyword', () => {
-    expect(parseError('for f in a b; do echo $f; done').message).toBe(
-      'line 1, col 1: for: control flow is not supported; use xargs or find -exec for iteration',
+    expect(parseError('while true; do echo $f; done').message).toBe(
+      'line 1, col 1: while: control flow is not supported; use xargs or find -exec for iteration',
     )
-    expect(parseError('for f in a b\ndo\n  echo $f\ndone').message).toBe(
-      'line 1, col 1: for: control flow is not supported; use xargs or find -exec for iteration',
+    expect(parseError('while true\ndo\n  echo $f\ndone').message).toBe(
+      'line 1, col 1: while: control flow is not supported; use xargs or find -exec for iteration',
     )
   })
 
@@ -57,7 +56,6 @@ describe('control flow', () => {
   })
 
   it.each([
-    'echo x | for f in a; do echo $f; done',
     'echo x; done',
     'echo x && then',
     'echo x || elif',
@@ -95,7 +93,7 @@ describe('control flow', () => {
   })
 
   it('is a parse error, not a terminal error', async () => {
-    const error = await execute('for f in a; do echo $f; done', new MemoryFS()).catch(
+    const error = await execute('while true; do echo hi; done', new MemoryFS()).catch(
       (e: unknown) => e,
     )
     expect(error).toBeInstanceOf(ParseError)

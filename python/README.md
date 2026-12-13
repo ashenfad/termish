@@ -74,8 +74,7 @@ print(output)  # hello alice
 ```
 
 An unset variable stops the script with `NAME: unbound variable`, as
-under bash's `set -u`: with no assignment in the language, every
-variable comes from the host, so an unset one is a mistake, and
+under bash's `set -u`. For example,
 `rm -r $DIR/x` must never run as `rm -r /x`. `${NAME:-word}` and
 `${NAME-word}` give a default for one that may be unset. `$PWD` is
 always the current directory; a host should pass `HOME`. Single quotes
@@ -87,12 +86,19 @@ Braces expand before variables and globs, as in bash: `{a,b}` lists
 `{1..10..2}` sequences. A brace with nothing to expand (`{}`, `{x}`)
 stays literal, so `find -exec cmd {} \;` keeps its `{}`.
 
+`for f in *.txt; do echo "$f"; cat "$f" | head -3; done` expands the
+list once, then runs the body for each value. Newlines can replace
+semicolons. An empty list succeeds. Otherwise the last body status wins.
+The loop restores any previous binding of `f`, including on failure.
+Each loop allows up to 10,000 values. Put pipes and redirects inside
+the body. Nested loops, `break`, `continue` and binding `PWD` are unsupported.
+
 Command substitution `$(...)`, arithmetic `$((...))`, variable
 assignment (`N=3`), background jobs (`&`, and bash's `&>`), here-strings
-(`<<<`), tab-stripping heredocs (`<<-`) and shell control flow (`;;`
+(`<<<`), tab-stripping heredocs (`<<-`) and other shell control flow (`;;`
 included) are not supported, and each is a `ParseError` that says what
 to use instead, as is an unterminated quote. A script
-whose command position holds `for`, `while`, `until`, `if`, `case`,
+whose command position holds `while`, `until`, `if`, `case`,
 one of their partners (`do`, `done`, `then`, `else`, `elif`, `fi`,
 `esac`), or a function definition (`function f { ... }`,
 `f() { ... }`) raises a `ParseError` naming the word -- one per block,

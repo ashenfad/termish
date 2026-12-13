@@ -217,8 +217,8 @@
   },
   {
     "name": "every problem is reported at once, a loop once",
-    "script": "echo ok\nfor f in a; do echo $f; done\nX=1\necho $(pwd)",
-    "error": "line 2, col 1: for: control flow is not supported; use xargs or find -exec for iteration\nline 3, col 1: X=1: variable assignment is not supported"
+    "script": "echo ok\nwhile true; do echo hi; done\nX=1\necho $(pwd)",
+    "error": "line 2, col 1: while: control flow is not supported; use xargs or find -exec for iteration\nline 3, col 1: X=1: variable assignment is not supported"
   },
   {
     "name": "nothing runs when anything is reported",

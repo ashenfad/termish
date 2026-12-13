@@ -27,6 +27,10 @@ Python's filesystem protocol is synchronous; TypeScript's is async.
 - **Pipelines and lists:** `|`, `;`, `&&`, `||`, with exit codes and `$?`.
   Hosts can enable `pipefail` per call to keep the rightmost nonzero
   status even when the last command succeeds.
+- **For loops** expand the list once, then run a command list for each
+  value, as in `for f in *.txt; do echo "$f"; cat "$f" | head -3; done`.
+  The binding is local to the loop. Each loop allows up to 10,000 values.
+  Put pipes and redirects inside the body. Nested loops are unsupported.
 - **Redirects:** `>`, `>>`, `<`, `2>`, `2>>`, `2>&1`, `/dev/null`, and
   literal heredocs (`<<EOF`). Pipes and redirects carry bytes, so binary
   files survive.
@@ -39,7 +43,7 @@ Python's filesystem protocol is synchronous; TypeScript's is async.
   them all. Python also has `jq`.
 - **Your own commands** run beside the builtins, override them by name,
   and compose in pipelines.
-- **Refused, with advice:** loops, `if`, `case`, functions, assignment,
+- **Refused, with advice:** `while`, `until`, `if`, `case`, functions, assignment,
   `$(...)` and `$((...))` are parse errors that name the line and column
   and point at `xargs`, `find -exec` or `&&` / `||`. Nothing runs.
 

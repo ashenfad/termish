@@ -1,6 +1,6 @@
 """Parse shell script text into the AST in ``termish.ast``.
 
-Shell control flow, functions, variable assignment, and command and
+Control flow other than simple for loops, functions, variable assignment, and command and
 arithmetic substitution are not implemented. They fail here, before
 anything runs, each with a diagnostic that says where it is and what to
 do instead (rather than as several "command not found" lines), and
@@ -16,7 +16,7 @@ import shlex
 import uuid
 from typing import Callable, NoReturn
 
-from .ast import Command, Operator, Pipeline, Redirect, Script
+from .ast import Command, ForLoop, Operator, Pipeline, Redirect, Script
 from .quote_masker import mask_quotes, unmask_quotes
 
 
@@ -595,13 +595,15 @@ def _parse_tokens(
     heredocs: dict[str, tuple[str, str]] | None,
     at: Callable[[int], int],
     found: _Diagnostics,
+    *,
+    in_loop: bool = False,
 ) -> Script:
     """
     Convert a list of tokens into a Script.
 
     Structure:
     Script = Pipeline { (";" | "&&" | "||" | NEWLINE) Pipeline }*
-    Pipeline = Command { "|" Command }*
+    Pipeline = Command { "|" Command }* | "for" Name "in" Word* ";" "do" Script "done"
     Command = Word { Arg | Redirect }*
 
     ``at`` gives a token's offset in the script, by its index, for the
@@ -637,7 +639,11 @@ def _parse_tokens(
         def report(message: str) -> None:
             found.add(at(t), f"{word}: {message}")
 
-        if word in ("for", "while", "until"):
+        if in_loop and word in ("break", "continue"):
+            report("not supported in for loops")
+        elif word == "for":
+            found.fail(at(t), "for: put pipes inside the loop")
+        elif word in ("while", "until"):
             report(_LOOP_ADVICE)
             blocks.append("loop")
         elif word in ("do", "done"):
@@ -697,7 +703,69 @@ def _parse_tokens(
         here = at(i)
         i += 1
 
+        if token == "for" and cmd_name is None:
+            if in_loop:
+                found.fail(here, "for: nested loops are not supported")
+            if cmd_redirects:
+                found.fail(here, "for: put redirects inside the loop")
+            syntax = "for: expected 'for NAME in WORDS; do COMMANDS; done'"
+            if i + 1 >= len(tokens) or tokens[i + 1] != "in":
+                found.fail(here, syntax)
+            name = unmask(tokens[i])
+            if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name) or name == "PWD":
+                found.fail(at(i), "for: expected a variable name other than PWD")
+            i += 2
+            words = []
+            while i < len(tokens) and tokens[i] not in (";", "\n"):
+                if re.search(r"[|&<>()]", tokens[i]):
+                    found.fail(at(i), syntax)
+                words.append(unmask(tokens[i]))
+                i += 1
+            i += 1
+            while i < len(tokens) and tokens[i] == "\n":
+                i += 1
+            if i >= len(tokens) or tokens[i] != "do":
+                found.fail(here, syntax)
+            i += 1
+            start = i
+            # Only a bare done after a separator can close the body.
+            while i < len(tokens):
+                if tokens[i] == "done" and tokens[i - 1] in (";", "\n"):
+                    break
+                i += 1
+            if i == len(tokens):
+                found.fail(here, "for: expected '; done' or a newline and 'done'")
+            body_script = _parse_tokens(
+                tokens[start:i],
+                mask_map,
+                heredocs,
+                lambda t: at(start + t),
+                found,
+                in_loop=True,
+            )
+            if not body_script.pipelines:
+                found.fail(here, syntax)
+            i += 1
+            if i < len(tokens) and tokens[i] not in (";", "\n", "&&", "||"):
+                found.fail(
+                    at(i),
+                    "for: expected a separator after 'done', put pipes and redirects inside the loop",
+                )
+            if pending_op is not None:
+                operators.append(pending_op)
+            pipelines.append(
+                Pipeline(commands=[], loop=ForLoop(name, words, body_script))
+            )
+            pending_op = (
+                tokens[i] if i < len(tokens) and tokens[i] in ("&&", "||") else ";"
+            )  # type: ignore[assignment]
+            i += 1
+            continue
+
         if token in (";", "\n", "&&", "||"):
+            if (in_loop or (pipelines and pipelines[-1].loop)) and cmd_name is None:
+                if token != "\n" or cmd_redirects:
+                    found.fail(here, "for: expected a command before the separator")
             op: Operator = ";" if token == "\n" else token  # type: ignore[assignment]
             flush_pipeline(op)
             continue
@@ -803,6 +871,12 @@ def _parse_tokens(
                 cmd_start = here
             else:
                 cmd_args.append(unmask(token))
+
+    if (in_loop or (pipelines and pipelines[-1].loop)) and cmd_name is None:
+        if pending_op in ("&&", "||") or cmd_redirects:
+            found.fail(
+                at(len(tokens) - 1), "for: expected a command after the operator"
+            )
 
     # Final flush — use ";" as a dummy op (won't be appended since there's no next pipeline)
     flush_pipeline(";")

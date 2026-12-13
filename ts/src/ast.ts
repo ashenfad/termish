@@ -7,7 +7,7 @@
  * Grammar:
  *
  *   Script   = Pipeline { (";" | "&&" | "||" | "\n") Pipeline }*
- *   Pipeline = Command { "|" Command }*
+ *   Pipeline = Command { "|" Command }* | "for" Name "in" Word* ";" "do" Script "done"
  *   Command  = Word { Arg | Redirect }*
  */
 
@@ -49,6 +49,12 @@ export interface Command {
 /** A sequence of commands connected by pipes (stdout → stdin). */
 export interface Pipeline {
   readonly commands: readonly Command[]
+  /** Replaces commands for a standalone loop. */
+  readonly loop?: {
+    readonly name: string
+    readonly words: readonly string[]
+    readonly body: Script
+  }
 }
 
 /** A full script: pipelines joined by operators.
