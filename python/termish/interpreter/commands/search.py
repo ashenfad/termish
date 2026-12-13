@@ -467,6 +467,26 @@ class _PathPred(_FindPred):
         return fnmatch.fnmatch(item.path, self.pattern)
 
 
+@dataclasses.dataclass
+class _Traversal:
+    prune: bool = False
+    delete: bool = False
+    skip_children: bool = False
+
+
+class _PrunePred(_FindPred):
+    """Always true. Its effect survives negation and later failed tests."""
+
+    __slots__ = ("traversal",)
+
+    def __init__(self, traversal: _Traversal) -> None:
+        self.traversal = traversal
+
+    def matches(self, item, fs=None) -> bool:
+        self.traversal.skip_children = True
+        return True
+
+
 class _DeletePred(_FindPred):
     """Action predicate: delete matched files/directories. find walks
     depth-first when it's present, so a directory's contents go before
@@ -718,13 +738,14 @@ def _has_action(pred: _FindPred) -> bool:
 
 def _parse_find_predicates(
     tokens: list[str],
+    traversal: _Traversal,
     stdout: TextIO | None = None,
     executor: Callable[[list[str], FileSystem], bytes] | None = None,
     failures: list[str] | None = None,
 ) -> _FindPred:
     """Parse find predicate tokens into an expression tree.
 
-    Supports: -name, -iname, -type, -size, -exec, -print,
+    Supports: -name, -iname, -type, -size, -exec, -print, -prune,
               -not / !, -and / -a, -or / -o, ( )
     Implicit AND between adjacent predicates (like real find).
     Precedence: NOT > AND > OR.
@@ -811,7 +832,13 @@ def _parse_find_predicates(
             pos += 1
             return _PrintPred(stdout)
 
+        if tok == "-prune":
+            pos += 1
+            traversal.prune = True
+            return _PrunePred(traversal)
+
         if tok == "-delete":
+            traversal.delete = True
             pos += 1
             return _DeletePred(failures if failures is not None else [])
 
@@ -905,7 +932,17 @@ def find(ctx: CommandContext) -> CommandResult | None:
         starts.append(".")
 
     while i < len(args):
-        if args[i] == "-depth":
+        # A literal -depth in a pattern or command must not disable pruning.
+        if args[i] in ("-name", "-iname", "-path"):
+            predicate_tokens.extend(args[i : i + 2])
+            i += 2
+        elif args[i] == "-exec":
+            while i < len(args):
+                predicate_tokens.append(args[i])
+                i += 1
+                if args[i - 1] in (";", "+"):
+                    break
+        elif args[i] == "-depth":
             depth_first = True
             i += 1
         elif args[i] == "-maxdepth":
@@ -953,16 +990,25 @@ def find(ctx: CommandContext) -> CommandResult | None:
             exec_stderr.append(warning)
         return output
 
+    traversal = _Traversal()
     predicate = _parse_find_predicates(
-        predicate_tokens, stdout=stdout, executor=_executor, failures=failures
+        predicate_tokens,
+        traversal,
+        stdout=stdout,
+        executor=_executor,
+        failures=failures,
     )
     has_action = _has_action(predicate)
     # -delete implies -depth: a directory's contents before it.
-    if "-delete" in predicate_tokens:
+    if traversal.delete:
+        if traversal.prune and not depth_first:
+            raise TerminalError("find: -delete implies -depth, so -prune has no effect")
         depth_first = True
 
+    can_prune = traversal.prune and not depth_first
     for start in starts:
-        found = _walk_from(fs, start, maxdepth)
+        # With -prune, fetch just the root until its expression runs.
+        found = _walk_from(fs, start, 0 if can_prune else maxdepth)
         if found is None:
             failures.append(f"find: '{start}': No such file or directory")
             continue
@@ -975,7 +1021,12 @@ def find(ctx: CommandContext) -> CommandResult | None:
         # directory comes after them.
         if depth_first:
             walk.reverse()
-        for item, depth in walk:
+        entries = (
+            _walk_prunable(fs, walk, maxdepth, traversal, failures)
+            if can_prune
+            else walk
+        )
+        for item, depth in entries:
             if maxdepth is not None and depth > maxdepth:
                 continue
             if mindepth is not None and depth < mindepth:
@@ -1001,6 +1052,33 @@ def find(ctx: CommandContext) -> CommandResult | None:
             stderr=join_stderr(stderr),
         )
     return None
+
+
+def _walk_prunable(
+    fs: FileSystem,
+    stack: list[tuple[FileInfo, int]],
+    maxdepth: int | None,
+    traversal: _Traversal,
+    failures: list[str],
+) -> Iterator[tuple[FileInfo, int]]:
+    """Yield before listing so only a reached -prune can prevent descent."""
+    while stack:
+        item, depth = stack.pop()
+        traversal.skip_children = False
+        yield item, depth
+        if traversal.skip_children or not item.is_dir:
+            continue
+        if maxdepth is not None and depth >= maxdepth:
+            continue
+        try:
+            children = fs.list_detailed(item.path)
+        except Exception as e:
+            failures.append(f"find: '{item.path}': {error_text(e)}")
+            continue
+        base = item.path.rstrip("/")
+        for child in reversed(children):
+            entry = dataclasses.replace(child, path=f"{base}/{child.name}")
+            stack.append((entry, depth + 1))
 
 
 def _walk_from(
