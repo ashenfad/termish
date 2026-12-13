@@ -1,0 +1,161 @@
+[
+  {
+    "name": "glob list expands after cd; body pipes and reads paths with spaces",
+    "script": "cd /commons; for d in travel-wallet* treasury*; do echo \"== $d\"; cat \"$d/ABOUT.md\" | head -1; done",
+    "stdout": "== travel-wallet 2\nwallet\n== treasury\nledger\n",
+    "files": {
+      "/commons/travel-wallet 2/ABOUT.md": "wallet\nmore\n",
+      "/commons/treasury/ABOUT.md": "ledger\n"
+    }
+  },
+  {
+    "name": "expand once and restore previous binding",
+    "script": "for x in \"$x\" *.abc 'done' \"*\" missing* {1..2}; do touch z.abc; echo \"${x}!\" '$x'; done; echo $x",
+    "stdout": "old value! $x\na.abc! $x\ndone! $x\n*! $x\nmissing*! $x\n1! $x\n2! $x\nold value\n",
+    "env": {
+      "x": "old value"
+    },
+    "files": {
+      "/a.abc": ""
+    }
+  },
+  {
+    "name": "multiline redirects and comments",
+    "script": "for x in a b # items\ndo\n  echo done > \"$x\"\n  cat \"$x\"\ndone\necho ${x:-restored}",
+    "stdout": "done\ndone\nrestored\n"
+  },
+  {
+    "name": "short circuit, previous status, loop status",
+    "script": "false && for x in $UNSET; do echo no; done || for x in a b; do echo \"$x $?\"; false; done || echo status=$?",
+    "stdout": "a 1\nb 1\nstatus=1\n"
+  },
+  {
+    "name": "pipefail applies to each iteration",
+    "script": "for x in a b; do echo $x; false | cat; done",
+    "stdout": "a\nb\n",
+    "pipefail": true,
+    "exitCode": 1
+  },
+  {
+    "name": "empty list returns success",
+    "script": "false; for x in $EMPTY; do echo no; done && echo ok",
+    "stdout": "ok\n",
+    "env": {
+      "EMPTY": ""
+    }
+  },
+  {
+    "name": "unbound variable stops the entire script",
+    "script": "for x in a b; do echo $x; echo $MISSING; done; echo no",
+    "stdout": "a\n",
+    "error": "MISSING: unbound variable"
+  },
+  {
+    "name": "limit checked before body",
+    "script": "for x in {1..10001}; do echo no; done",
+    "stdout": "",
+    "error": "more than 10000 iterations"
+  },
+  {
+    "name": "reject for x; do echo hi; done",
+    "script": "echo before; for x; do echo hi; done",
+    "stdout": "",
+    "error": "for NAME in WORDS"
+  },
+  {
+    "name": "reject for 1x in a; do echo hi; done",
+    "script": "echo before; for 1x in a; do echo hi; done",
+    "stdout": "",
+    "error": "variable name"
+  },
+  {
+    "name": "reject for PWD in a; do echo hi; done",
+    "script": "echo before; for PWD in a; do echo hi; done",
+    "stdout": "",
+    "error": "variable name"
+  },
+  {
+    "name": "reject for x in a; echo hi; done",
+    "script": "echo before; for x in a; echo hi; done",
+    "stdout": "",
+    "error": "for NAME in WORDS"
+  },
+  {
+    "name": "reject for x in a; do echo hi",
+    "script": "echo before; for x in a; do echo hi",
+    "stdout": "",
+    "error": "expected '; done'"
+  },
+  {
+    "name": "reject for x in a; do done",
+    "script": "echo before; for x in a; do\ndone",
+    "stdout": "",
+    "error": "for NAME in WORDS"
+  },
+  {
+    "name": "reject for x in a; do for y in b; do echo hi; done; done",
+    "script": "echo before; for x in a; do for y in b; do echo hi; done; done",
+    "stdout": "",
+    "error": "nested loops"
+  },
+  {
+    "name": "reject for x in a; do break; done",
+    "script": "echo before; for x in a; do break; done",
+    "stdout": "",
+    "error": "break: not supported"
+  },
+  {
+    "name": "reject for x in a; do continue; done",
+    "script": "echo before; for x in a; do continue; done",
+    "stdout": "",
+    "error": "continue: not supported"
+  },
+  {
+    "name": "reject echo hi | for x in a; do echo hi; done",
+    "script": "echo before; echo hi | for x in a; do echo hi; done",
+    "stdout": "",
+    "error": "put pipes inside"
+  },
+  {
+    "name": "reject for x in a; do echo hi; done | cat",
+    "script": "echo before; for x in a; do echo hi; done | cat",
+    "stdout": "",
+    "error": "pipes and redirects inside"
+  },
+  {
+    "name": "reject for x in a; do echo hi; done > out",
+    "script": "echo before; for x in a; do echo hi; done > out",
+    "stdout": "",
+    "error": "pipes and redirects inside"
+  },
+  {
+    "name": "reject for x in a; do echo hi; done &&",
+    "script": "echo before; for x in a; do echo hi; done &&",
+    "stdout": "",
+    "error": "expected a command"
+  },
+  {
+    "name": "reject for x in a; do echo hi && done",
+    "script": "echo before; for x in a; do echo hi &&\ndone",
+    "stdout": "",
+    "error": "expected a command"
+  },
+  {
+    "name": "reject for x in a; do ; echo hi; done",
+    "script": "echo before; for x in a; do ; echo hi; done",
+    "stdout": "",
+    "error": "expected a command"
+  },
+  {
+    "name": "reject for x in a; do echo hi && ; done",
+    "script": "echo before; for x in a; do echo hi && ; done",
+    "stdout": "",
+    "error": "expected a command"
+  },
+  {
+    "name": "reject for x in a; do X=1 done",
+    "script": "echo before; for x in a; do\nX=1\ndone",
+    "stdout": "",
+    "error": "line 2, col 1: X=1"
+  }
+]

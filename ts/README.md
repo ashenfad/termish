@@ -100,6 +100,12 @@ a host's own commands included.
   across directories, a trailing `/` for directories only. Matches
   keep the word's form (relative or absolute), and a word that matches
   nothing stays as typed. `ls` orders its operands as GNU does.
+- **For loops** expand the list once, then run a command list for each
+  value, as in `for f in *.txt; do echo "$f"; cat "$f" | head -3; done`.
+  Newlines can replace semicolons. The last body status wins, with
+  success for an empty list. The previous binding is restored on exit.
+  Each loop allows up to 10,000 values. Put pipes and redirects inside
+  the body. Nested loops, `break`, `continue` and binding `PWD` are unsupported.
 - **Comments:** an unquoted `#` at the start of a word.
 - **Conditionals:** `test` and `[` (file, string and integer tests,
   `!`, `-a`, `-o`, parentheses), for branching with `&&` and `||`.
@@ -110,7 +116,7 @@ a host's own commands included.
 - **GNU regexes:** `grep` and `sed` read POSIX BRE (`\+`, `\{n\}`,
   `\(...\)`, `\|`) unless given `-E`; `grep` exits 1 when nothing
   matches and 2 on an error.
-- **Refused, with advice:** loops, conditionals, `case` (and `;;`),
+- **Refused, with advice:** `while`, `until`, `if`, `case` (and `;;`),
   function definitions, variable assignment, `$(...)` and `$((...))`,
   here-strings (`<<<`), and `&` (a background job, or bash's `&>`) are
   parse errors that say where they are (line and column) and what to use

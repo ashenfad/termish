@@ -16,7 +16,7 @@
  * masked quote placeholders behave as single tokens, and an unquoted
  * `#` at the start of a word begins a comment.
  *
- * Shell control flow, functions, variable assignment, and command and
+ * Control flow other than simple for loops, functions, variable assignment, and command and
  * arithmetic substitution are not implemented. They fail here, before
  * anything runs, each with a diagnostic that says where it is and what
  * to do instead (rather than as several "command not found" lines),
@@ -625,6 +625,7 @@ function parseTokens(
   heredocs: ReadonlyMap<string, HeredocEntry>,
   at: (token: number) => number,
   found: Diagnostics,
+  inLoop = false,
 ): Script {
   const pipelines: Pipeline[] = []
   const operators: Operator[] = []
@@ -652,7 +653,11 @@ function parseTokens(
   const checkCommandWord = (word: string, t: number): void => {
     const top = blocks[blocks.length - 1]
     const report = (message: string): void => found.add(at(t), `${word}: ${message}`)
-    if (word === 'for' || word === 'while' || word === 'until') {
+    if (inLoop && (word === 'break' || word === 'continue')) {
+      report('not supported in for loops')
+    } else if (word === 'for') {
+      found.fail(at(t), 'for: put pipes inside the loop')
+    } else if (word === 'while' || word === 'until') {
       report(LOOP_ADVICE)
       blocks.push('loop')
     } else if (word === 'do' || word === 'done') {
@@ -722,7 +727,64 @@ function parseTokens(
     const here = at(i)
     i++
 
+    if (token === 'for' && cmdName === null) {
+      if (inLoop) found.fail(here, 'for: nested loops are not supported')
+      if (cmdRedirects.length) found.fail(here, 'for: put redirects inside the loop')
+      const syntax = "for: expected 'for NAME in WORDS; do COMMANDS; done'"
+      if (tokens[i + 1] !== 'in') found.fail(here, syntax)
+      const name = unmask(tokens[i] as string)
+      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) || name === 'PWD') {
+        found.fail(at(i), 'for: expected a variable name other than PWD')
+      }
+      i += 2
+      const words: string[] = []
+      while (i < tokens.length && tokens[i] !== ';' && tokens[i] !== '\n') {
+        const word = tokens[i] as string
+        if (/[|&<>()]/.test(word)) found.fail(at(i), syntax)
+        words.push(unmask(word))
+        i++
+      }
+      i++
+      while (tokens[i] === '\n') i++
+      if (tokens[i] !== 'do') found.fail(here, syntax)
+      i++
+      const start = i
+      // Only a bare done after a separator can close the body.
+      while (i < tokens.length) {
+        if (tokens[i] === 'done' && (tokens[i - 1] === ';' || tokens[i - 1] === '\n')) break
+        i++
+      }
+      if (i === tokens.length) found.fail(here, "for: expected '; done' or a newline and 'done'")
+      const body = parseTokens(
+        tokens.slice(start, i),
+        maskMap,
+        heredocs,
+        (t) => at(start + t),
+        found,
+        true,
+      )
+      if (!body.pipelines.length) found.fail(here, syntax)
+      i++
+      const next = tokens[i]
+      if (next !== undefined && next !== ';' && next !== '\n' && next !== '&&' && next !== '||') {
+        found.fail(
+          at(i),
+          "for: expected a separator after 'done', put pipes and redirects inside the loop",
+        )
+      }
+      if (pendingOp !== null) operators.push(pendingOp)
+      pipelines.push({ commands: [], loop: { name, words, body } })
+      pendingOp = next === '&&' || next === '||' ? next : ';'
+      i++
+      continue
+    }
+
     if (token === ';' || token === '\n' || token === '&&' || token === '||') {
+      if ((inLoop || pipelines.at(-1)?.loop) && cmdName === null) {
+        if (token !== '\n' || cmdRedirects.length) {
+          found.fail(here, 'for: expected a command before the separator')
+        }
+      }
       // Newlines act as `;` separators between pipelines.
       const op: Operator = token === '\n' ? ';' : (token as Operator)
       flushPipeline(op)
@@ -837,6 +899,11 @@ function parseTokens(
   }
 
   // Final flush — the dummy ';' won't be appended (no next pipeline).
+  if ((inLoop || pipelines.at(-1)?.loop) && cmdName === null) {
+    if (pendingOp === '&&' || pendingOp === '||' || cmdRedirects.length) {
+      found.fail(at(tokens.length - 1), 'for: expected a command after the operator')
+    }
+  }
   flushPipeline(';')
 
   return { pipelines, operators }

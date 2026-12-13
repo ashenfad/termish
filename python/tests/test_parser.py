@@ -430,7 +430,6 @@ def test_line_continuation():
 @pytest.mark.parametrize(
     "keyword,advice",
     [
-        ("for", "xargs or find -exec"),
         ("while", "xargs or find -exec"),
         ("until", "xargs or find -exec"),
         ("do", "xargs or find -exec"),
@@ -457,22 +456,21 @@ def test_control_flow_keyword_in_command_position(keyword, advice):
 def test_control_flow_reports_only_the_first_keyword():
     """A loop yields one diagnostic, not one per keyword."""
     with pytest.raises(ParseError) as exc:
-        to_script("for f in a b; do echo $f; done")
+        to_script("while true; do echo $f; done")
     message = str(exc.value)
     assert message == (
         "line 1, col 1: "
-        "for: control flow is not supported; use xargs or find -exec for iteration"
+        "while: control flow is not supported; use xargs or find -exec for iteration"
     )
     assert "do:" not in message and "done:" not in message
     with pytest.raises(ParseError) as exc:
-        to_script("for f in a b\ndo\n  echo $f\ndone")
+        to_script("while true\ndo\n  echo $f\ndone")
     assert str(exc.value) == message
 
 
 @pytest.mark.parametrize(
     "script",
     [
-        "echo x | for f in a; do echo $f; done",
         "echo x; done",
         "echo x && then",
         "echo x || elif",
@@ -553,7 +551,7 @@ def test_control_flow_is_a_parse_error_not_a_terminal_error():
     """Unrunnable script, like '$(...)': no transcript, no exit code."""
     fs = MemoryFS()
     with pytest.raises(ParseError) as exc:
-        execute("for f in a; do echo $f; done", fs)
+        execute("while true; do echo hi; done", fs)
     assert not isinstance(exc.value, TerminalError)
     assert not hasattr(exc.value, "exit_code")
 

@@ -10,8 +10,7 @@
  *
  * `$PWD` is the current directory, whatever the environment says. A
  * variable that isn't set is an error that stops the script, as under
- * bash's `set -u`: with no assignment in the language, every variable
- * comes from the host, so an unset one is a mistake, and `cd $DIR`
+ * bash's `set -u`: `cd $DIR`
  * or `rm -r $DIR/x` must not run as `cd` or `rm -r /x`.
  *
  * Pipes and redirects carry bytes; the transcript is decoded once, at
@@ -140,52 +139,87 @@ export async function executeScript(
   // instead, so it is never shown twice.
   let pendingDiagnostic = ''
 
-  for (let i = 0; i < script.pipelines.length; i++) {
-    if (signal.aborted) {
-      throw new TerminalError('aborted', {
-        partialOutput: cap(decode(concat(transcript))),
-        exitCode: ABORTED,
-      })
-    }
+  async function run(script: Script): Promise<TerminalError | null> {
+    for (let i = 0; i < script.pipelines.length; i++) {
+      if (signal.aborted) {
+        throw new TerminalError('aborted', {
+          partialOutput: cap(decode(concat(transcript))),
+          exitCode: ABORTED,
+        })
+      }
 
-    if (i > 0) {
-      const op = script.operators[i - 1]
-      if (op === '&&' && !lastSucceeded) continue
-      if (op === '||' && lastSucceeded) continue
-    }
+      if (i > 0) {
+        const op = script.operators[i - 1]
+        if (op === '&&' && !lastSucceeded) continue
+        if (op === '||' && lastSucceeded) continue
+      }
 
-    if (pendingDiagnostic) transcript.push(encode(pendingDiagnostic))
-    pendingDiagnostic = ''
+      if (pendingDiagnostic) transcript.push(encode(pendingDiagnostic))
+      pendingDiagnostic = ''
 
-    try {
-      await executePipeline(script.pipelines[i] as Pipeline, {
-        fs,
-        commands,
-        signal,
-        env,
-        pipefail: opts.pipefail ?? false,
-        lastExitCode,
-        transcript,
-      })
+      const pipeline = script.pipelines[i] as Pipeline
+      const loop = pipeline.loop
+      let values: string[] = []
+      try {
+        if (loop) {
+          values = await expandArgs(loop.words, fs, variables(env, fs), lastExitCode)
+          if (values.length > 10_000) throw new TerminalError('for: more than 10000 iterations')
+        } else {
+          await executePipeline(pipeline, {
+            fs,
+            commands,
+            signal,
+            env,
+            pipefail: opts.pipefail ?? false,
+            lastExitCode,
+            transcript,
+          })
+        }
+      } catch (e) {
+        if (e instanceof UnboundVariable) {
+          throw new TerminalError(e.message, {
+            partialOutput: cap(decode(concat(transcript))),
+            exitCode: e.exitCode,
+          })
+        }
+        const error =
+          e instanceof TerminalError
+            ? e
+            : new TerminalError(`Unexpected error: ${describeError(e)}`)
+        lastSucceeded = false
+        lastError = error
+        lastExitCode = error.exitCode
+        pendingDiagnostic = diagnostic(error)
+        continue
+      }
+      if (loop && values.length) {
+        // Define an own data property even for names such as __proto__.
+        const previous = Object.getOwnPropertyDescriptor(env, loop.name)
+        try {
+          for (const value of values) {
+            Object.defineProperty(env, loop.name, {
+              value,
+              writable: true,
+              enumerable: true,
+              configurable: true,
+            })
+            await run(loop.body)
+          }
+        } finally {
+          if (previous) Object.defineProperty(env, loop.name, previous)
+          else delete env[loop.name]
+        }
+        // The last body pipeline already set the loop status.
+        continue
+      }
       lastSucceeded = true
       lastError = null
       lastExitCode = 0
-    } catch (e) {
-      if (e instanceof UnboundVariable) {
-        throw new TerminalError(e.message, {
-          partialOutput: cap(decode(concat(transcript))),
-          exitCode: e.exitCode,
-        })
-      }
-      const error =
-        e instanceof TerminalError ? e : new TerminalError(`Unexpected error: ${describeError(e)}`)
-      lastSucceeded = false
-      lastError = error
-      lastExitCode = error.exitCode
-      pendingDiagnostic = diagnostic(error)
     }
-  }
 
+    return lastError
+  }
+  lastError = await run(script)
   if (lastError !== null) {
     throw new TerminalError(lastError.message, {
       partialOutput: cap(decode(concat(transcript))),

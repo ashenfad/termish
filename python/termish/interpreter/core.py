@@ -5,9 +5,8 @@ Functional implementation.
 Each command's words expand braces, then ``$NAME``, ``${NAME}`` and
 ``$?``, then globs, as in bash. ``$PWD`` is the current directory,
 whatever the environment says. A variable that isn't set is an error
-that stops the script, as under bash's ``set -u``: with no assignment in
-the language, every variable comes from the host, so an unset one is a
-mistake, and ``cd $DIR`` or ``rm -r $DIR/x`` must not run as ``cd`` or
+that stops the script, as under bash's ``set -u``.
+``cd $DIR`` or ``rm -r $DIR/x`` must not run as ``cd`` or
 ``rm -r /x``.
 """
 
@@ -256,41 +255,71 @@ def _execute_script_inner(
     # travels via the raised TerminalError instead (no duplication).
     pending_diag = ""
 
-    for i, pipeline in enumerate(script.pipelines):
-        # Determine whether to execute this pipeline based on the preceding operator
-        if i > 0:
-            op = script.operators[i - 1]
-            if op == "&&" and not last_succeeded:
-                continue
-            elif op == "||" and last_succeeded:
-                continue
-            # ";" always executes
+    def run(script: Script) -> None:
+        nonlocal last_succeeded, last_error, last_exit_code, pending_diag
 
-        if pending_diag:
-            final_output.write(pending_diag.encode("utf-8"))
-        pending_diag = ""
+        for i, pipeline in enumerate(script.pipelines):
+            # Determine whether to execute this pipeline based on the preceding operator
+            if i > 0:
+                op = script.operators[i - 1]
+                if op == "&&" and not last_succeeded:
+                    continue
+                elif op == "||" and last_succeeded:
+                    continue
+                # ";" always executes
 
-        try:
-            _execute_pipeline(pipeline, fs, final_output, env, last_exit_code, pipefail)
-            last_succeeded = True
-            last_error = None
-            last_exit_code = 0
-        except _UnboundVariable as e:
-            raise TerminalError(
-                e.message,
-                partial_output=_transcript(final_output),
-                exit_code=e.exit_code,
-            ) from None
-        except TerminalError as e:
-            last_succeeded = False
-            last_error = e
-            last_exit_code = e.exit_code
-            pending_diag = _diagnostic(e)
-        except Exception as e:
-            last_succeeded = False
-            last_error = TerminalError(f"Unexpected error: {e}")
-            last_exit_code = 1
-            pending_diag = _diagnostic(last_error)
+            if pending_diag:
+                final_output.write(pending_diag.encode("utf-8"))
+            pending_diag = ""
+
+            try:
+                loop = pipeline.loop
+                if loop is None:
+                    _execute_pipeline(
+                        pipeline, fs, final_output, env, last_exit_code, pipefail
+                    )
+                else:
+                    values = _expand_args(
+                        loop.words, fs, _variables(env, fs), last_exit_code
+                    )
+                    if len(values) > 10_000:
+                        raise TerminalError("for: more than 10000 iterations")
+            except _UnboundVariable:
+                raise
+            except TerminalError as e:
+                last_succeeded = False
+                last_error = e
+                last_exit_code = e.exit_code
+                pending_diag = _diagnostic(e)
+            except Exception as e:
+                last_succeeded = False
+                last_error = TerminalError(f"Unexpected error: {e}")
+                last_exit_code = 1
+                pending_diag = _diagnostic(last_error)
+            else:
+                if loop is not None and values:
+                    previous = env.get(loop.name)
+                    try:
+                        for value in values:
+                            env[loop.name] = value
+                            run(loop.body)
+                    finally:
+                        if previous is None:
+                            env.pop(loop.name, None)
+                        else:
+                            env[loop.name] = previous
+                    # The last body pipeline already set the loop status.
+                    continue
+                last_succeeded = True
+                last_error = None
+                last_exit_code = 0
+
+    try:
+        run(script)
+    except _UnboundVariable as e:
+        raise TerminalError(
+            e.message, partial_output=_transcript(final_output), exit_code=e.exit_code
+        ) from None
 
     if last_error is not None:
         raise TerminalError(

@@ -68,6 +68,15 @@ class Command(Node):
 
 
 @dataclass(frozen=True)
+class ForLoop(Node):
+    """Expand words once, then run the body with each value."""
+
+    name: str
+    words: list[str]
+    body: "Script"
+
+
+@dataclass(frozen=True)
 class Pipeline(Node):
     """
     Represents a sequence of commands connected by pipes.
@@ -80,6 +89,7 @@ class Pipeline(Node):
     """
 
     commands: list[Command]
+    loop: ForLoop | None = None  # replaces commands for a standalone loop
 
 
 @dataclass(frozen=True)
