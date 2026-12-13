@@ -27,6 +27,11 @@ Python's filesystem protocol is synchronous; TypeScript's is async.
 - **Pipelines and lists:** `|`, `;`, `&&`, `||`, with exit codes and `$?`.
   Hosts can enable `pipefail` per call to keep the rightmost nonzero
   status even when the last command succeeds.
+- **Conditionals** run the first matching branch, as in
+  `if [ -f input.json ]; then cat input.json; else echo missing; fi`.
+  Add `elif` branches as needed. With no match and no `else`, the status
+  is zero. Otherwise the selected body's final status wins. Nest up to
+  16 levels and put pipes and redirects inside the conditional.
 - **For loops** expand the list once, then run a command list for each
   value, as in `for f in *.txt; do echo "$f"; cat "$f" | head -3; done`.
   The binding is local to the loop. Each loop allows up to 10,000 values.
@@ -43,7 +48,7 @@ Python's filesystem protocol is synchronous; TypeScript's is async.
   them all. Python also has `jq`.
 - **Your own commands** run beside the builtins, override them by name,
   and compose in pipelines.
-- **Refused, with advice:** `while`, `until`, `if`, `case`, functions, assignment,
+- **Refused, with advice:** `while`, `until`, `case`, functions, assignment,
   `$(...)` and `$((...))` are parse errors that name the line and column
   and point at `xargs`, `find -exec` or `&&` / `||`. Nothing runs.
 

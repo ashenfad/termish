@@ -77,6 +77,14 @@ class ForLoop(Node):
 
 
 @dataclass(frozen=True)
+class Conditional(Node):
+    """Try conditions in order, running at most one body."""
+
+    branches: list[tuple["Script", "Script"]]
+    otherwise: "Script | None"
+
+
+@dataclass(frozen=True)
 class Pipeline(Node):
     """
     Represents a sequence of commands connected by pipes.
@@ -89,7 +97,8 @@ class Pipeline(Node):
     """
 
     commands: list[Command]
-    loop: ForLoop | None = None  # replaces commands for a standalone loop
+    loop: ForLoop | None = None
+    conditional: Conditional | None = None
 
 
 @dataclass(frozen=True)

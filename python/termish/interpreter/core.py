@@ -272,6 +272,25 @@ def _execute_script_inner(
                 final_output.write(pending_diag.encode("utf-8"))
             pending_diag = ""
 
+            if pipeline.conditional is not None:
+                selected = pipeline.conditional.otherwise
+                for condition, body in pipeline.conditional.branches:
+                    run(condition)
+                    if last_succeeded:
+                        selected = body
+                        break
+                if selected is not None:
+                    run(selected)
+                else:
+                    # No match succeeds, preserving any condition diagnostic.
+                    if pending_diag:
+                        final_output.write(pending_diag.encode("utf-8"))
+                        pending_diag = ""
+                    last_succeeded = True
+                    last_error = None
+                    last_exit_code = 0
+                continue
+
             try:
                 loop = pipeline.loop
                 if loop is None:

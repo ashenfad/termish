@@ -1,0 +1,144 @@
+[
+  {
+    "name": "read file when present",
+    "script": "if [ -f input.json ]; then cat input.json; fi",
+    "stdout": "{\"abc\":1}\n",
+    "files": {
+      "/input.json": "{\"abc\":1}\n"
+    }
+  },
+  {
+    "name": "missing input selects else",
+    "script": "if [ -f input.json ]; then cat input.json; else echo missing; fi",
+    "stdout": "missing\n"
+  },
+  {
+    "name": "sixteen nested conditionals",
+    "script": "if true; then if true; then if true; then if true; then if true; then if true; then if true; then if true; then if true; then if true; then if true; then if true; then if true; then if true; then if true; then if true; then echo ok; fi; fi; fi; fi; fi; fi; fi; fi; fi; fi; fi; fi; fi; fi; fi; fi",
+    "stdout": "ok\n"
+  },
+  {
+    "name": "only the selected branch writes",
+    "script": "if false; then echo no > out; elif true; then echo 'fi' > out; else echo no > out; fi; cat out",
+    "stdout": "fi\n"
+  },
+  {
+    "name": "missing file without else returns success",
+    "script": "ls -la; if [ -f input.json ]; then cat input.json; fi && echo $?",
+    "stdout": "0\n"
+  },
+  {
+    "name": "multiline elif skips unused tests and expansions",
+    "script": "if false # ignored\nthen echo $UNSET\nelif echo test; true\nthen\n echo then else fi | cat\nelif echo $UNSET; then echo no; else echo no; fi",
+    "stdout": "test\nthen else fi\n"
+  },
+  {
+    "name": "else observes previous status and skips redirect",
+    "script": "if true && false; then echo no > out; else echo $?; fi; ls",
+    "stdout": "1\n"
+  },
+  {
+    "name": "body status and short circuit",
+    "script": "false && if echo $UNSET; then echo no; fi || if true; then false; else echo no; fi || echo $?",
+    "stdout": "1\n"
+  },
+  {
+    "name": "last branch failure",
+    "script": "if true; then echo partial; false; fi",
+    "stdout": "partial\n",
+    "exitCode": 1
+  },
+  {
+    "name": "pipefail affects condition",
+    "script": "if false | cat; then echo no; else echo yes; fi",
+    "stdout": "yes\n",
+    "pipefail": true
+  },
+  {
+    "name": "no match retains diagnostic",
+    "script": "if cat missing; then echo no; fi",
+    "stdout": "cat: missing: No such file or directory\n"
+  },
+  {
+    "name": "fatal expansion stops script",
+    "script": "if echo $UNSET; then echo no; else echo wrong; fi; echo no",
+    "stdout": "",
+    "error": "UNSET: unbound variable"
+  },
+  {
+    "name": "nested clauses inside loop",
+    "script": "for x in a b; do if [ $x = a ]; then if true; then echo $x; fi; else echo other; fi; done",
+    "stdout": "a\nother\n"
+  },
+  {
+    "name": "loop in branch",
+    "script": "if true; then for x in a b; do echo $x; done; fi",
+    "stdout": "a\nb\n"
+  },
+  {
+    "name": "reject if true; fi",
+    "script": "echo before; if true; fi",
+    "stdout": "",
+    "error": "expected '; then'"
+  },
+  {
+    "name": "reject if true; then echo ok",
+    "script": "echo before; if true; then echo ok",
+    "stdout": "",
+    "error": "expected '; fi'"
+  },
+  {
+    "name": "reject if true; then else echo ok; fi",
+    "script": "echo before; if true; then else echo ok; fi",
+    "stdout": "",
+    "error": "nonempty"
+  },
+  {
+    "name": "reject if true; then echo ok; else fi",
+    "script": "echo before; if true; then echo ok; else fi",
+    "stdout": "",
+    "error": "nonempty"
+  },
+  {
+    "name": "reject if true; then echo ok && fi",
+    "script": "echo before; if true; then echo ok && fi",
+    "stdout": "",
+    "error": "expected a command"
+  },
+  {
+    "name": "reject if true; then echo ok; fi &&",
+    "script": "echo before; if true; then echo ok; fi &&",
+    "stdout": "",
+    "error": "expected a command"
+  },
+  {
+    "name": "reject if true; then echo ok; else X=bad; fi",
+    "script": "echo before; if true; then echo ok; else X=bad; fi",
+    "stdout": "",
+    "error": "variable assignment"
+  },
+  {
+    "name": "reject echo ok | if true; then echo no; fi",
+    "script": "echo before; echo ok | if true; then echo no; fi",
+    "stdout": "",
+    "error": "put pipes inside"
+  },
+  {
+    "name": "reject if true; then echo ok; fi > out",
+    "script": "echo before; if true; then echo ok; fi > out",
+    "stdout": "",
+    "error": "expected a separator"
+  },
+  {
+    "name": "reject if true; then if true; then if true; then if true; then",
+    "script": "echo before; if true; then if true; then if true; then if true; then if true; then if true; then if true; then if true; then if true; then if true; then if true; then if true; then if true; then if true; then if true; then if true; then if true; then echo ok; fi; fi; fi; fi; fi; fi; fi; fi; fi; fi; fi; fi; fi; fi; fi; fi; fi",
+    "stdout": "",
+    "error": "nesting exceeds"
+  },
+  {
+    "name": "reject for x in a; do if true; then for y in b; do echo no; do",
+    "script": "echo before; for x in a; do if true; then for y in b; do echo no; done; fi; done",
+    "stdout": "",
+    "error": "nested loops"
+  }
+]

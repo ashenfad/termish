@@ -100,6 +100,11 @@ a host's own commands included.
   across directories, a trailing `/` for directories only. Matches
   keep the word's form (relative or absolute), and a word that matches
   nothing stays as typed. `ls` orders its operands as GNU does.
+- **Conditionals** run the first matching branch, as in
+  `if [ -f input.json ]; then cat input.json; else echo missing; fi`.
+  Add `elif` branches as needed. With no match and no `else`, the status
+  is zero. Otherwise the selected body's final status wins. Nest up to
+  16 levels and put pipes and redirects inside the conditional.
 - **For loops** expand the list once, then run a command list for each
   value, as in `for f in *.txt; do echo "$f"; cat "$f" | head -3; done`.
   Newlines can replace semicolons. The last body status wins, with
@@ -107,8 +112,8 @@ a host's own commands included.
   Each loop allows up to 10,000 values. Put pipes and redirects inside
   the body. Nested loops, `break`, `continue` and binding `PWD` are unsupported.
 - **Comments:** an unquoted `#` at the start of a word.
-- **Conditionals:** `test` and `[` (file, string and integer tests,
-  `!`, `-a`, `-o`, parentheses), for branching with `&&` and `||`.
+- **Tests** use `test` and `[` (file, string and integer tests,
+  `!`, `-a`, `-o`, parentheses), for branching with `if`, `&&` and `||`.
 - **What's here:** `help` lists every command, a host's own included
   (one describes itself with a `description` string on its handler),
   and `help NAME` shows how one is used; `which` and `command -v` say
@@ -116,7 +121,7 @@ a host's own commands included.
 - **GNU regexes:** `grep` and `sed` read POSIX BRE (`\+`, `\{n\}`,
   `\(...\)`, `\|`) unless given `-E`; `grep` exits 1 when nothing
   matches and 2 on an error.
-- **Refused, with advice:** `while`, `until`, `if`, `case` (and `;;`),
+- **Refused, with advice:** `while`, `until`, `case` (and `;;`),
   function definitions, variable assignment, `$(...)` and `$((...))`,
   here-strings (`<<<`), and `&` (a background job, or bash's `&>`) are
   parse errors that say where they are (line and column) and what to use

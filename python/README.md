@@ -86,6 +86,14 @@ Braces expand before variables and globs, as in bash: `{a,b}` lists
 `{1..10..2}` sequences. A brace with nothing to expand (`{}`, `{x}`)
 stays literal, so `find -exec cmd {} \;` keeps its `{}`.
 
+`if [ -f input.json ]; then cat input.json; else echo missing; fi` runs
+the first branch whose condition succeeds. Add `elif COMMANDS; then COMMANDS;`
+before the optional `else` for more checks. Each condition and body can
+contain command lists and pipelines. Only selected commands expand their
+arguments. The selected body's final status becomes the status of the
+conditional. If no branch runs, the status is zero. Conditionals can nest
+up to 16 levels. Place pipes and redirects inside the conditional.
+
 `for f in *.txt; do echo "$f"; cat "$f" | head -3; done` expands the
 list once, then runs the body for each value. Newlines can replace
 semicolons. An empty list succeeds. Otherwise the last body status wins.
@@ -98,9 +106,8 @@ assignment (`N=3`), background jobs (`&`, and bash's `&>`), here-strings
 (`<<<`), tab-stripping heredocs (`<<-`) and other shell control flow (`;;`
 included) are not supported, and each is a `ParseError` that says what
 to use instead, as is an unterminated quote. A script
-whose command position holds `while`, `until`, `if`, `case`,
-one of their partners (`do`, `done`, `then`, `else`, `elif`, `fi`,
-`esac`), or a function definition (`function f { ... }`,
+whose command position holds `while`, `until`, `case`,
+one of their partners (`do`, `done`, `esac`), or a function definition (`function f { ... }`,
 `f() { ... }`) raises a `ParseError` naming the word -- one per block,
 rather than reporting each word as a missing command. Every unsupported
 construct in a script is reported at once, each with its line and

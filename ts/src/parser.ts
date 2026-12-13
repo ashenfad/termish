@@ -16,7 +16,7 @@
  * masked quote placeholders behave as single tokens, and an unquoted
  * `#` at the start of a word begins a comment.
  *
- * Control flow other than simple for loops, functions, variable assignment, and command and
+ * Control flow other than if statements and simple for loops, functions, variable assignment, and command and
  * arithmetic substitution are not implemented. They fail here, before
  * anything runs, each with a diagnostic that says where it is and what
  * to do instead (rather than as several "command not found" lines),
@@ -45,8 +45,7 @@ const FUNCTION_ADVICE =
   "function definitions are not supported; inject reusable commands through execute()'s 'commands' option"
 
 const LOOP_ADVICE = 'control flow is not supported; use xargs or find -exec for iteration'
-const CONDITIONAL_ADVICE =
-  'control flow is not supported; test with [ ... ] and branch with && and || instead'
+const IF_KEYWORDS = ['then', 'elif', 'else', 'fi']
 const SUBSTITUTION_ADVICE =
   "Command substitution '$(...)' is not supported; run the inner command separately"
 const ARITHMETIC_ADVICE = 'arithmetic expansion $((...)) is not supported; compute it in code'
@@ -234,7 +233,15 @@ export function toScript(text: string): Script {
   if (open !== null) found.fail(toInput(open), UNTERMINATED_QUOTE)
   const { tokens, starts } = tokenize(masked, map)
   reportSubstitutions(tokens, starts, map, toInput, found)
-  const script = parseTokens(
+  // every '&', before a branch takes one as a filename or a command
+  // (`> &`, `| & cat`): a background job, or bash's `&>`
+  tokens.forEach((token, t) => {
+    if (token === '&') found.add(toInput(starts[t] as number), BACKGROUND_ADVICE)
+    else if (token === ';;') found.add(toInput(starts[t] as number), CASE_END_ADVICE)
+    else if (token === '<<<') found.add(toInput(starts[t] as number), HERE_STRING_ADVICE)
+  })
+
+  const [script] = parseTokens(
     tokens,
     map,
     extracted.heredocs,
@@ -626,7 +633,10 @@ function parseTokens(
   at: (token: number) => number,
   found: Diagnostics,
   inLoop = false,
-): Script {
+  startIndex = 0,
+  ifDepth = 0,
+  inClause = false,
+): [Script, number] {
   const pipelines: Pipeline[] = []
   const operators: Operator[] = []
 
@@ -641,8 +651,8 @@ function parseTokens(
 
   // The control-flow blocks open, innermost last: a block's opener is
   // reported, and the words that continue and close it (`do`, `done`,
-  // `then`, `fi`, `esac`) are part of that report.
-  const blocks: Array<'loop' | 'if' | 'case'> = []
+  // `esac`) are part of that report.
+  const blocks: Array<'loop' | 'case'> = []
 
   const unmask = (token: string): string => unmaskQuotes(token, maskMap)
 
@@ -664,11 +674,9 @@ function parseTokens(
       if (top !== 'loop') report(LOOP_ADVICE)
       else if (word === 'done') blocks.pop()
     } else if (word === 'if') {
-      report(CONDITIONAL_ADVICE)
-      blocks.push('if')
-    } else if (word === 'then' || word === 'elif' || word === 'else' || word === 'fi') {
-      if (top !== 'if') report(CONDITIONAL_ADVICE)
-      else if (word === 'fi') blocks.pop()
+      found.fail(at(t), 'if: put pipes inside the conditional')
+    } else if (IF_KEYWORDS.includes(word)) {
+      found.fail(at(t), `${word}: unexpected conditional keyword`)
     } else if (word === 'case') {
       report('control flow is not supported')
       blocks.push('case')
@@ -713,19 +721,75 @@ function parseTokens(
     currentPipelineCmds = []
   }
 
-  // every '&', before a branch takes one as a filename or a command
-  // (`> &`, `| & cat`): a background job, or bash's `&>`
-  tokens.forEach((token, t) => {
-    if (token === '&') found.add(at(t), BACKGROUND_ADVICE)
-    else if (token === ';;') found.add(at(t), CASE_END_ADVICE)
-    else if (token === '<<<') found.add(at(t), HERE_STRING_ADVICE)
-  })
+  function clause(start: number, opener: number): [Script, number] {
+    const [script, end] = parseTokens(
+      tokens,
+      maskMap,
+      heredocs,
+      at,
+      found,
+      inLoop,
+      start,
+      ifDepth + 1,
+      true,
+    )
+    if (!script.pipelines.length) found.fail(opener, 'if: expected a nonempty command list')
+    return [script, end]
+  }
 
-  let i = 0
+  function appendCompound(pipeline: Pipeline, end: number, label: string): number {
+    const next = tokens[end]
+    if (next !== undefined && next !== ';' && next !== '\n' && next !== '&&' && next !== '||') {
+      found.fail(
+        at(end),
+        `${label}, put pipes and redirects inside the ${pipeline.loop ? 'loop' : 'conditional'}`,
+      )
+    }
+    if (pendingOp !== null) operators.push(pendingOp)
+    pipelines.push(pipeline)
+    pendingOp = next === '&&' || next === '||' ? next : ';'
+    return next === undefined ? end : end + 1
+  }
+
+  function compoundContext(): string | null {
+    if (inClause || pipelines.at(-1)?.conditional) return 'if'
+    if (inLoop || pipelines.at(-1)?.loop) return 'for'
+    return null
+  }
+
+  let i = startIndex
   while (i < tokens.length) {
     const token = tokens[i] as string
+    if (inClause && cmdName === null && IF_KEYWORDS.includes(token)) break
     const here = at(i)
     i++
+
+    if (token === 'if' && cmdName === null) {
+      if (ifDepth >= 16) found.fail(here, 'if: nesting exceeds 16 levels')
+      if (cmdRedirects.length) found.fail(here, 'if: put redirects inside the conditional')
+      const branches: { condition: Script; body: Script }[] = []
+      while (true) {
+        const [condition, thenIndex] = clause(i, here)
+        if (tokens[thenIndex] !== 'then')
+          found.fail(here, "if: expected '; then' or a newline and 'then'")
+        const [body, end] = clause(thenIndex + 1, here)
+        branches.push({ condition, body })
+        i = end
+        if (tokens[i] !== 'elif') break
+        i++
+      }
+      let otherwise: Script | null = null
+      if (tokens[i] === 'else') {
+        ;[otherwise, i] = clause(i + 1, here)
+      }
+      if (tokens[i] !== 'fi') found.fail(here, "if: expected '; fi' or a newline and 'fi'")
+      i = appendCompound(
+        { commands: [], conditional: { branches, otherwise } },
+        i + 1,
+        "if: expected a separator after 'fi'",
+      )
+      continue
+    }
 
     if (token === 'for' && cmdName === null) {
       if (inLoop) found.fail(here, 'for: nested loops are not supported')
@@ -755,34 +819,29 @@ function parseTokens(
         i++
       }
       if (i === tokens.length) found.fail(here, "for: expected '; done' or a newline and 'done'")
-      const body = parseTokens(
+      const [body] = parseTokens(
         tokens.slice(start, i),
         maskMap,
         heredocs,
         (t) => at(start + t),
         found,
         true,
+        0,
+        ifDepth,
       )
       if (!body.pipelines.length) found.fail(here, syntax)
-      i++
-      const next = tokens[i]
-      if (next !== undefined && next !== ';' && next !== '\n' && next !== '&&' && next !== '||') {
-        found.fail(
-          at(i),
-          "for: expected a separator after 'done', put pipes and redirects inside the loop",
-        )
-      }
-      if (pendingOp !== null) operators.push(pendingOp)
-      pipelines.push({ commands: [], loop: { name, words, body } })
-      pendingOp = next === '&&' || next === '||' ? next : ';'
-      i++
+      i = appendCompound(
+        { commands: [], loop: { name, words, body } },
+        i + 1,
+        "for: expected a separator after 'done'",
+      )
       continue
     }
 
     if (token === ';' || token === '\n' || token === '&&' || token === '||') {
-      if ((inLoop || pipelines.at(-1)?.loop) && cmdName === null) {
+      if (cmdName === null && compoundContext()) {
         if (token !== '\n' || cmdRedirects.length) {
-          found.fail(here, 'for: expected a command before the separator')
+          found.fail(here, `${compoundContext()}: expected a command before the separator`)
         }
       }
       // Newlines act as `;` separators between pipelines.
@@ -899,12 +958,12 @@ function parseTokens(
   }
 
   // Final flush — the dummy ';' won't be appended (no next pipeline).
-  if ((inLoop || pipelines.at(-1)?.loop) && cmdName === null) {
+  if (cmdName === null && compoundContext()) {
     if (pendingOp === '&&' || pendingOp === '||' || cmdRedirects.length) {
-      found.fail(at(tokens.length - 1), 'for: expected a command after the operator')
+      found.fail(at(i - 1), `${compoundContext()}: expected a command after the operator`)
     }
   }
   flushPipeline(';')
 
-  return { pipelines, operators }
+  return [{ pipelines, operators }, i]
 }

@@ -158,6 +158,27 @@ export async function executeScript(
       pendingDiagnostic = ''
 
       const pipeline = script.pipelines[i] as Pipeline
+      if (pipeline.conditional) {
+        let selected = pipeline.conditional.otherwise
+        for (const { condition, body } of pipeline.conditional.branches) {
+          await run(condition)
+          if (lastSucceeded) {
+            selected = body
+            break
+          }
+        }
+        if (selected) {
+          await run(selected)
+        } else {
+          // No match succeeds, preserving any condition diagnostic.
+          if (pendingDiagnostic) transcript.push(encode(pendingDiagnostic))
+          pendingDiagnostic = ''
+          lastSucceeded = true
+          lastError = null
+          lastExitCode = 0
+        }
+        continue
+      }
       const loop = pipeline.loop
       let values: string[] = []
       try {

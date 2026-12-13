@@ -8,6 +8,7 @@
  *
  *   Script   = Pipeline { (";" | "&&" | "||" | "\n") Pipeline }*
  *   Pipeline = Command { "|" Command }* | "for" Name "in" Word* ";" "do" Script "done"
+ *            | "if" Script "then" Script { "elif" Script "then" Script }* [ "else" Script ] "fi"
  *   Command  = Word { Arg | Redirect }*
  */
 
@@ -49,6 +50,11 @@ export interface Command {
 /** A sequence of commands connected by pipes (stdout → stdin). */
 export interface Pipeline {
   readonly commands: readonly Command[]
+  /** Try conditions in order, running at most one body. */
+  readonly conditional?: {
+    readonly branches: readonly { condition: Script; body: Script }[]
+    readonly otherwise: Script | null
+  }
   /** Replaces commands for a standalone loop. */
   readonly loop?: {
     readonly name: string
