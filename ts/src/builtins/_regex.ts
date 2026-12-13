@@ -9,9 +9,24 @@
  * operators read as literals, so `s/a\+/X/` matched nothing, and a bare
  * `(` was a syntax error rather than a parenthesis.
  *
- * With `-E` a pattern is already in the syntax `RegExp` speaks and is
- * passed through untouched; this module is for the other case.
+ * Extended grep patterns need only the POSIX bracket classes translated.
  */
+
+// C locale ranges, for use inside a larger bracket expression.
+const classes = new Map([
+  ['alnum', 'A-Za-z0-9'],
+  ['alpha', 'A-Za-z'],
+  ['blank', ' \\t'],
+  ['cntrl', '\\x00-\\x1f\\x7f'],
+  ['digit', '0-9'],
+  ['graph', '\\x21-\\x7e'],
+  ['lower', 'a-z'],
+  ['print', '\\x20-\\x7e'],
+  ['punct', '\\x21-\\x2f\\x3a-\\x40\\x5b-\\x60\\x7b-\\x7e'],
+  ['space', ' \\t\\n\\r\\f\\v'],
+  ['upper', 'A-Z'],
+  ['xdigit', 'A-Fa-f0-9'],
+])
 
 /** Escaped in BRE they are operators; bare, they are literal characters. */
 const SWAPPED = '(){}|+?'
@@ -36,6 +51,11 @@ const SWAPPED = '(){}|+?'
  * `]` right after `[` or `[^` is a member rather than the end.
  */
 export function breToJs(pattern: string): string {
+  return posixToJs(pattern, false)
+}
+
+export function posixToJs(pattern: string, extended: boolean): string {
+  if (extended && !pattern.includes('[:')) return pattern
   const out: string[] = []
   const n = pattern.length
   let i = 0
@@ -45,8 +65,14 @@ export function breToJs(pattern: string): string {
   while (i < n) {
     const ch = pattern[i] as string
     if (ch === '[') {
-      i = bracket(pattern, i, out)
+      i = bracket(pattern, i, out, extended)
       atStart = false
+      continue
+    }
+    if (extended) {
+      const end = i + (ch === '\\' ? 2 : 1)
+      out.push(pattern.slice(i, end))
+      i = end
       continue
     }
     if (ch === '\\') {
@@ -96,10 +122,10 @@ export function breToJs(pattern: string): string {
 }
 
 /** Copy the bracket expression at `start` into `out`, with its
- *  backslashes made literal; return the position after it. An
+ *  BRE backslashes made literal; return the position after it. An
  *  unterminated bracket is copied as far as it goes, for `RegExp` to
  *  refuse in its own words. */
-function bracket(pattern: string, start: number, out: string[]): number {
+function bracket(pattern: string, start: number, out: string[], extended: boolean): number {
   const n = pattern.length
   out.push('[')
   let i = start + 1
@@ -113,6 +139,22 @@ function bracket(pattern: string, start: number, out: string[]): number {
   }
   while (i < n) {
     const ch = pattern[i] as string
+    if (ch === '[') {
+      const named = /^\[:([a-zA-Z]+):\]/.exec(pattern.slice(i))
+      if (named) {
+        const name = named[1] as string
+        const range = classes.get(name)
+        if (!range) throw new SyntaxError(`invalid character class: ${name}`)
+        out.push(range)
+        i += named[0].length
+        continue
+      }
+    }
+    if (extended && ch === '\\') {
+      out.push(pattern.slice(i, i + 2))
+      i += 2
+      continue
+    }
     i++
     if (ch === ']') {
       out.push(']')

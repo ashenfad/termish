@@ -22,7 +22,7 @@ import type { FileInfo, FileSystem } from '../fs/protocol'
 import { globMatch } from '../glob'
 import { parseArgs } from './_argparse'
 import { type Dispatched, dispatchArgv, stderrOf } from './_dispatch'
-import { breToJs } from './_regex'
+import { posixToJs } from './_regex'
 
 const decoder = new TextDecoder('utf-8', { fatal: false })
 
@@ -102,22 +102,22 @@ export const grep: CommandHandler = async (ctx) => {
   const hasContext = before > 0 || after > 0
 
   // Build combined regex.
-  const pieces: string[] = []
-  for (const raw of patternsRaw) {
-    let p = raw
-    if (parsed.flags.fixed === true) {
-      p = escapeRegex(p)
-    } else if (parsed.flags.extended !== true) {
-      p = breToJs(p)
-    }
-    if (parsed.flags.word === true) p = `\\b${p}\\b`
-    pieces.push(`(?:${p})`)
-  }
-  const combined = pieces.join('|')
-  const flagsStr = parsed.flags.ignoreCase === true ? 'i' : ''
   let regex: RegExp
   let regexGlobal: RegExp
   try {
+    const pieces: string[] = []
+    for (const raw of patternsRaw) {
+      let p = raw
+      if (parsed.flags.fixed === true) {
+        p = escapeRegex(p)
+      } else {
+        p = posixToJs(p, parsed.flags.extended === true)
+      }
+      if (parsed.flags.word === true) p = `\\b${p}\\b`
+      pieces.push(`(?:${p})`)
+    }
+    const combined = pieces.join('|')
+    const flagsStr = parsed.flags.ignoreCase === true ? 'i' : ''
     regex = new RegExp(combined, flagsStr)
     regexGlobal = new RegExp(combined, `${flagsStr}g`)
   } catch (e) {

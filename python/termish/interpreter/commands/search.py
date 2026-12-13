@@ -20,7 +20,7 @@ from termish.fs import FileInfo, FileSystem
 from ._argparse import CommandArgParser
 from ._dispatch import dispatch_argv, join_stderr, stderr_of
 from ._fserr import error_text
-from ._regex import bre_to_python
+from ._regex import posix_to_python
 
 # How many files grep reads in one batch: enough that a filesystem that
 # fetches remotely answers a typical tree in a round trip or two, few
@@ -164,19 +164,19 @@ def grep(ctx: CommandContext) -> CommandResult | None:
     # Build combined regex from all patterns (OR'd together). Without -E
     # or -F a pattern is a POSIX basic regex, the syntax agents write,
     # read into Python's: grep 'a\+' and grep -E 'a+' mean the same.
-    compiled_parts = []
-    for pat in raw_patterns:
-        p = pat
-        if parsed.fixed_strings:
-            p = re.escape(p)
-        elif not parsed.extended_regexp:
-            p = bre_to_python(p)
-        if parsed.word_regexp:
-            p = r"\b" + p + r"\b"
-        compiled_parts.append(p)
-
-    combined = "|".join(f"(?:{p})" for p in compiled_parts)
     try:
+        compiled_parts = []
+        for pat in raw_patterns:
+            p = pat
+            if parsed.fixed_strings:
+                p = re.escape(p)
+            else:
+                p = posix_to_python(p, extended=parsed.extended_regexp)
+            if parsed.word_regexp:
+                p = r"\b" + p + r"\b"
+            compiled_parts.append(p)
+
+        combined = "|".join(f"(?:{p})" for p in compiled_parts)
         regex = re.compile(combined, flags)
     except re.error as e:
         raise TerminalError(f"grep: invalid regex: {e}", exit_code=2)

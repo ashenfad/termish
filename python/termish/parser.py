@@ -26,6 +26,10 @@ class ParseError(Exception):
     pass
 
 
+_MERGES = (">&", "1>&", "2>&")
+_REDIRECTS = (">", ">>", "<", "1>", "1>>", "2>", "2>>")
+_NON_TARGETS = (*_REDIRECTS, *_MERGES, "<<", ";", "|", "\n", "&&", "||")
+
 _HD_KEY = "__termish_heredoc_{n}__"
 
 _FUNCTION_ADVICE = (
@@ -580,6 +584,24 @@ def to_script(text: str) -> Script:
         elif "&" in token and token not in ("&&", ">&"):
             found.add(to_input(starts[t]), _BACKGROUND_ADVICE)
 
+    # shlex splits the fd from the operator. Rejoin only bare digits
+    # touching it in the shell text, so "echo 2 > f" keeps its argument.
+    raw_tokens, raw_starts = tokens, starts
+    tokens, starts = [], []
+    for token, start in zip(raw_tokens, raw_starts):
+        if (
+            token in (">", ">>", ">&")
+            and tokens
+            and tokens[-1] in ("1", "2")
+            and starts[-1] + 1 == start
+            # The 1 in 2>&1>file already belongs to the merge.
+            and not (len(tokens) >= 2 and tokens[-2] in _MERGES)
+        ):
+            tokens[-1] += token
+        else:
+            tokens.append(token)
+            starts.append(start)
+
     script, _ = _parse_tokens(
         tokens, mask_map, heredocs, lambda t: to_input(starts[t]), found
     )
@@ -836,6 +858,9 @@ def _parse_tokens(
             if i >= len(tokens):
                 found.fail(here, "Unexpected end of input after '|'")
             next_token = tokens[i]
+            if next_token in _REDIRECTS or next_token in _MERGES:
+                # A redirect can precede the command after a pipe.
+                continue
             i += 1
             if next_token in ("|", ";", "\n", "&&", "||"):
                 found.fail(at(i - 1), f"Expected command after '|', got '{next_token}'")
@@ -857,66 +882,29 @@ def _parse_tokens(
             cmd_redirects.append(Redirect(type="<<", target=delim, content=body))
             continue
 
-        elif token in (">", ">>", "<"):
+        elif token in _REDIRECTS:
             # Handle Redirect
             if i >= len(tokens):
                 found.fail(here, f"Expected filename after '{token}'")
             target = tokens[i]
             i += 1
             # Check if target is another operator
-            if target in (";", "|", ">", ">>", "<", "\n", "&&", "||"):
+            if target in _NON_TARGETS:
                 found.fail(here, f"Expected filename after '{token}', got '{target}'")
 
-            # Check if the preceding token was a stderr fd (e.g. "2" in
-            # "2>/dev/null"). Only "2" is recognized — higher numbers
-            # are regular args. The "2" may be at args[-1] (post-command,
-            # e.g. ``cmd 2>file``) or at cmd_name itself when the redirect
-            # leads the command (e.g. ``2>file cmd``).
-            if cmd_args and cmd_args[-1] == "2":
-                is_stderr = True
-                cmd_args.pop()
-            elif not cmd_args and cmd_name == "2":
-                is_stderr = True
-                cmd_name = None
-            else:
-                is_stderr = False
-
-            # Unmask target filename
-            target = unmask(target)
-            if is_stderr:
-                # stderr redirect: "2>file" / "2>>file"
-                cmd_redirects.append(
-                    Redirect(type="2" + token, target=target)  # type: ignore[arg-type]
-                )
-            else:
-                # stdout redirect (or fd 1)
-                cmd_redirects.append(Redirect(type=token, target=target))  # type: ignore[arg-type]
+            redirect = token.removeprefix("1")
+            cmd_redirects.append(Redirect(type=redirect, target=unmask(target)))  # type: ignore[arg-type]
             continue
 
-        elif token == ">&":
-            # bash-style fd merge (e.g. "2>&1", ">&1").  "2>&1" becomes
-            # a real Redirect node — the interpreter merges the command's
-            # stderr into its stdout (into the pipe).  Other merges
-            # ("1>&2", ">&1", "2>&2") stay no-ops: termish has no
-            # separate stderr stream to merge INTO, so they're vacuous;
-            # we recognize and discard rather than letting shlex's "2",
-            # ">&", "1" tokens fall through as args.
+        elif token in _MERGES:
+            # Only 2>&1 merges stderr into stdout; other merges are no-ops.
             if i >= len(tokens):
                 found.fail(here, "Expected fd after '>&'")
             target_fd = tokens[i]
             i += 1
-            if target_fd in (";", "|", ">", ">>", "<", ">&", "\n", "&&", "||"):
+            if target_fd in _NON_TARGETS:
                 found.fail(here, f"Expected fd after '>&', got '{target_fd}'")
-            # Pop the leading source fd ("2" in "2>&1") if present.
-            # May live at args[-1] (``cmd 2>&1``) or at cmd_name when the
-            # merge leads the command (``2>&1 cmd``).
-            source_fd = None
-            if cmd_args and cmd_args[-1] in ("1", "2"):
-                source_fd = cmd_args.pop()
-            elif not cmd_args and cmd_name in ("1", "2"):
-                source_fd = cmd_name
-                cmd_name = None
-            if source_fd == "2" and target_fd == "1":
+            if token == "2>&" and target_fd == "1":
                 cmd_redirects.append(Redirect(type="2>&1", target="1"))
             # else: discard — nothing to merge.
             continue
