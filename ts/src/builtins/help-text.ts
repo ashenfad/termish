@@ -71,7 +71,7 @@ export const HELP: Readonly<Record<string, HelpEntry>> = {
   find: {
     summary: 'search a directory tree',
     usage:
-      'find [PATH...] [-maxdepth N] [-mindepth N] [-name P] [-iname P] [-path P] [-type f|d] [-size N] [-empty] [-print] [-delete] [-exec CMD {} ;]',
+      'find [PATH...] [-maxdepth N] [-mindepth N] [-name P] [-iname P] [-path P] [-type f|d] [-size N] [-empty] [-prune] [-print] [-delete] [-exec CMD {} ;]',
   },
   grep: {
     summary: 'search for a pattern in lines',

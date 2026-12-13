@@ -480,6 +480,21 @@ class PrintPred implements FindPredicate {
   }
 }
 
+interface Traversal {
+  prune: boolean
+  delete: boolean
+  skipChildren: boolean
+}
+
+/** Always true. Its effect survives negation and later failed tests. */
+class PrunePred implements FindPredicate {
+  constructor(private readonly traversal: Traversal) {}
+  async matches(): Promise<boolean> {
+    this.traversal.skipChildren = true
+    return true
+  }
+}
+
 /** `-delete`: find walks depth-first when it's present, so a
  *  directory's contents go before it. One it can't delete is reported
  *  and makes find exit 1, as GNU's does. */
@@ -629,6 +644,7 @@ async function finalizeBatch(p: FindPredicate, fs: FileSystem): Promise<void> {
 type Executor = (argv: readonly string[], fs: FileSystem) => Promise<Dispatched>
 
 interface ParseFindCtx {
+  traversal: Traversal
   stdout: Stdout
   executor: Executor
   report: ExecReport
@@ -670,7 +686,13 @@ function parseFindPredicates(tokens: readonly string[], parseCtx: ParseFindCtx):
       pos++
       return new PrintPred(parseCtx.stdout)
     }
+    if (tok === '-prune') {
+      pos++
+      parseCtx.traversal.prune = true
+      return new PrunePred(parseCtx.traversal)
+    }
     if (tok === '-delete') {
+      parseCtx.traversal.delete = true
       pos++
       return new DeletePred(parseCtx.report)
     }
@@ -776,7 +798,17 @@ export const find: CommandHandler = async (ctx: CommandContext) => {
   if (starts.length === 0) starts.push('.')
   while (i < args.length) {
     const tok = args[i] as string
-    if (tok === '-depth') {
+    // A literal -depth in a pattern or command must not disable pruning.
+    if (tok === '-name' || tok === '-iname' || tok === '-path') {
+      predicateTokens.push(...args.slice(i, i + 2))
+      i += 2
+    } else if (tok === '-exec') {
+      while (i < args.length) {
+        const arg = args[i++] as string
+        predicateTokens.push(arg)
+        if (arg === ';' || arg === '+') break
+      }
+    } else if (tok === '-depth') {
       depthFirst = true
       i++
     } else if (tok === '-maxdepth') {
@@ -804,17 +836,26 @@ export const find: CommandHandler = async (ctx: CommandContext) => {
   const executor: Executor = (argv, fs) => dispatchArgv(ctx, argv, fs)
   const report: ExecReport = { stderr: [], batchFailed: false, failed: false }
 
+  const traversal: Traversal = { prune: false, delete: false, skipChildren: false }
   const predicate = parseFindPredicates(predicateTokens, {
+    traversal,
     stdout: ctx.stdout,
     executor,
     report,
   })
   const actionPresent = hasAction(predicate)
   // -delete implies -depth: a directory's contents before it.
-  if (predicateTokens.includes('-delete')) depthFirst = true
+  if (traversal.delete) {
+    if (traversal.prune && !depthFirst) {
+      throw new TerminalError('find: -delete implies -depth, so -prune has no effect')
+    }
+    depthFirst = true
+  }
+  const canPrune = traversal.prune && !depthFirst
 
   for (const start of starts) {
-    const found = await walkFrom(ctx.fs, start, maxdepth)
+    // With -prune, fetch just the root until its expression runs.
+    const found = await walkFrom(ctx.fs, start, canPrune ? 0 : maxdepth)
     if (found === null) {
       report.stderr.push(`find: '${start}': No such file or directory`)
       report.failed = true
@@ -830,7 +871,8 @@ export const find: CommandHandler = async (ctx: CommandContext) => {
     // Pre-order lists a directory before its contents; reversed, every
     // directory comes after them.
     if (depthFirst) walk.reverse()
-    for (const [item, depth] of walk) {
+    const entries = canPrune ? walkPrunable(ctx.fs, walk, maxdepth, traversal, report) : walk
+    for await (const [item, depth] of entries) {
       if (ctx.signal.aborted) throw new TerminalError('find: aborted')
       if (maxdepth !== null && depth > maxdepth) continue
       if (mindepth !== null && depth < mindepth) continue
@@ -851,6 +893,38 @@ export const find: CommandHandler = async (ctx: CommandContext) => {
   return {
     exitCode: report.batchFailed || report.failed ? 1 : 0,
     stderr: report.stderr.join('\n'),
+  }
+}
+
+/** Yield before listing so only a reached -prune can prevent descent. */
+async function* walkPrunable(
+  fs: FileSystem,
+  stack: Array<[FileInfo, number]>,
+  maxdepth: number | null,
+  traversal: Traversal,
+  report: ExecReport,
+): AsyncGenerator<[FileInfo, number]> {
+  while (true) {
+    const next = stack.pop()
+    if (!next) return
+    const [item, depth] = next
+    traversal.skipChildren = false
+    yield [item, depth]
+    if (traversal.skipChildren || !item.isDir) continue
+    if (maxdepth !== null && depth >= maxdepth) continue
+    let children: FileInfo[]
+    try {
+      if (depth > 0 && (await fs.isSymlink?.(item.path))) continue
+      children = await fs.listDetailed(item.path)
+    } catch (error) {
+      report.stderr.push(`find: '${item.path}': ${describeError(error)}`)
+      report.failed = true
+      continue
+    }
+    const base = item.path.replace(/\/+$/, '')
+    for (const child of children.slice().reverse()) {
+      stack.push([{ ...child, path: `${base}/${child.name}` }, depth + 1])
+    }
   }
 }
 

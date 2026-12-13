@@ -1,0 +1,45 @@
+[
+  {
+    "name": "prune skips matching subtrees and keeps searching siblings",
+    "files": {"/vendor/__pycache__/x": "", "/vendor/lib/__pycache__/y": "", "/vendor/lib/main.py": ""},
+    "script": "find vendor -name __pycache__ -prune -o -type f -print",
+    "stdout": "vendor/lib/main.py\n"
+  },
+  {
+    "name": "prune retains implicit printing and is true on files",
+    "files": {"/d/a/x": "", "/d/b": ""},
+    "script": "find d -mindepth 1 -prune | sort",
+    "stdout": "d/a\nd/b\n"
+  },
+  {
+    "name": "prune respects short circuit and preserves its side effect under negation",
+    "files": {"/d/keep/x": "", "/d/skip/y": ""},
+    "script": "find d -mindepth 1 '(' -name keep -o ! -prune ')' -o -print | sort",
+    "stdout": "d/keep/x\nd/skip\n"
+  },
+  {
+    "name": "depth visits contents before prune",
+    "files": {"/d/a/x": ""},
+    "script": "find d -depth -name a -prune -o -type f -print",
+    "stdout": "d/a/x\n"
+  },
+  {
+    "name": "prune and delete require explicit depth",
+    "files": {"/d/a/x": ""},
+    "script": "find d -name a -prune -o -delete",
+    "error": "-delete implies -depth",
+    "exitCode": 1
+  },
+  {
+    "name": "a literal -depth argument to exec does not disable pruning",
+    "files": {"/d/skip/x": "", "/d/y": ""},
+    "script": "find d -name skip -prune -o -type f -exec echo -depth {} ';'",
+    "stdout": "-depth d/y\n"
+  },
+  {
+    "name": "a literal -delete is a pattern and does not disable pruning",
+    "files": {"/d/-delete/x": "", "/d/y": ""},
+    "script": "find ./d -name -delete -prune -o -type f -print",
+    "stdout": "./d/y\n"
+  }
+]

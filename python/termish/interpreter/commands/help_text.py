@@ -100,7 +100,7 @@ HELP: dict[str, HelpEntry] = {
     ),
     "find": HelpEntry(
         "search a directory tree",
-        "find [PATH...] [-maxdepth N] [-mindepth N] [-name P] [-iname P] [-path P] [-type f|d] [-size N] [-empty] [-print] [-delete] [-exec CMD {} ;]",
+        "find [PATH...] [-maxdepth N] [-mindepth N] [-name P] [-iname P] [-path P] [-type f|d] [-size N] [-empty] [-prune] [-print] [-delete] [-exec CMD {} ;]",
     ),
     "grep": HelpEntry(
         "search for a pattern in lines",
