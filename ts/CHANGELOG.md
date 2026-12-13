@@ -1,5 +1,9 @@
 # @agex-ts/termish
 
+## 0.6.0
+
+This release adds shell conditionals, bounded `for` loops and `find -prune`. See the [shared changelog](https://github.com/ashenfad/termish/blob/main/CHANGELOG.md) for supported syntax and limits.
+
 ## 0.5.0
 
 The TypeScript and Python packages now share a [release history](https://github.com/ashenfad/termish/blob/main/CHANGELOG.md).

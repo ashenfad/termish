@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.0] - 2026-12-12
+
+### Added
+- Python and TypeScript both support `if`, `elif`, `else` and `fi`, with up to 16 nested conditionals.
+- Use `for … in …` to iterate over expanded words and paths. A loop accepts up to 10,000 values. Nested loops, `break` and `continue` remain unsupported.
+- `find -prune` skips subtrees during traversal. The walk avoids following linked subdirectories back into their ancestors.
+
 ## [0.5.0] - 2026-12-11
 
 This is the first joint release of `termish` on PyPI and `@agex-ts/termish` on npm.
