@@ -63,7 +63,18 @@ describe('RealFS — sandbox semantics', () => {
   })
 })
 
-describe('RealFS — globbing over symbolic links', () => {
+describe('RealFS — walking over symbolic links', () => {
+  it('does not follow ancestor links when find evaluates -prune', async () => {
+    const root = await makeRoot()
+    await fsp.mkdir(nodePath.join(root, 'a'))
+    await fsp.writeFile(nodePath.join(root, 'a', 'file'), 'content')
+    await fsp.symlink('..', nodePath.join(root, 'a', 'up'))
+    const fs = new RealFS({ root })
+    const { execute } = await import('../src/index')
+    const cmd = 'find . -maxdepth 5 -name skip -prune -o -type f -print'
+    expect(await execute(cmd, fs)).toBe('./a/file\n')
+  })
+
   it('never descends ** through a link to a directory, but still lists the link', async () => {
     const root = await makeRoot()
     await fsp.mkdir(nodePath.join(root, 'a', 'sub'), { recursive: true })
