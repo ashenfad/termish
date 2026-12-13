@@ -1062,6 +1062,7 @@ def _walk_prunable(
     failures: list[str],
 ) -> Iterator[tuple[FileInfo, int]]:
     """Yield before listing so only a reached -prune can prevent descent."""
+    islink = getattr(fs, "islink", None)
     while stack:
         item, depth = stack.pop()
         traversal.skip_children = False
@@ -1071,6 +1072,10 @@ def _walk_prunable(
         if maxdepth is not None and depth >= maxdepth:
             continue
         try:
+            # A listing may report the target's type for a link. Like a
+            # recursive listing, never descend into a linked subdirectory.
+            if depth and islink is not None and islink(item.path):
+                continue
             children = fs.list_detailed(item.path)
         except Exception as e:
             failures.append(f"find: '{item.path}': {error_text(e)}")
