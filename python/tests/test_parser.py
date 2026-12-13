@@ -434,11 +434,6 @@ def test_line_continuation():
         ("until", "xargs or find -exec"),
         ("do", "xargs or find -exec"),
         ("done", "xargs or find -exec"),
-        ("if", r"&& and \|\|"),
-        ("then", r"&& and \|\|"),
-        ("elif", r"&& and \|\|"),
-        ("else", r"&& and \|\|"),
-        ("fi", r"&& and \|\|"),
         ("case", ""),
         ("esac", ""),
     ],
@@ -472,8 +467,6 @@ def test_control_flow_reports_only_the_first_keyword():
     "script",
     [
         "echo x; done",
-        "echo x && then",
-        "echo x || elif",
         "> out.txt while",
         "2>err.txt until",
     ],
@@ -556,15 +549,10 @@ def test_control_flow_is_a_parse_error_not_a_terminal_error():
     assert not hasattr(exc.value, "exit_code")
 
 
-def test_a_conditional_points_at_test_and_the_operators():
-    """`test` and `[` exist now, so the advice for `if` names the whole
-    replacement: test with `[ ... ]`, branch with `&&` and `||`."""
-    with pytest.raises(ParseError) as exc:
-        to_script("if [ -f a ]; then echo y; fi")
-    assert str(exc.value) == (
-        "line 1, col 1: if: control flow is not supported; "
-        "test with [ ... ] and branch with && and || instead"
-    )
+@pytest.mark.parametrize("keyword", ["then", "elif", "else", "fi"])
+def test_unmatched_conditional_keyword(keyword):
+    with pytest.raises(ParseError, match=rf"line 1, col 11: {keyword}: unexpected"):
+        to_script(f"echo x && {keyword}")
 
 
 # Where, and how many: every problem at once, each with its line and column

@@ -1,6 +1,6 @@
 """Parse shell script text into the AST in ``termish.ast``.
 
-Control flow other than simple for loops, functions, variable assignment, and command and
+Control flow other than if statements and simple for loops, functions, variable assignment, and command and
 arithmetic substitution are not implemented. They fail here, before
 anything runs, each with a diagnostic that says where it is and what to
 do instead (rather than as several "command not found" lines), and
@@ -16,7 +16,7 @@ import shlex
 import uuid
 from typing import Callable, NoReturn
 
-from .ast import Command, ForLoop, Operator, Pipeline, Redirect, Script
+from .ast import Command, Conditional, ForLoop, Operator, Pipeline, Redirect, Script
 from .quote_masker import mask_quotes, unmask_quotes
 
 
@@ -33,9 +33,7 @@ _FUNCTION_ADVICE = (
     "inject reusable commands through execute()'s 'commands' argument"
 )
 _LOOP_ADVICE = "control flow is not supported; use xargs or find -exec for iteration"
-_CONDITIONAL_ADVICE = (
-    "control flow is not supported; test with [ ... ] and branch with && and || instead"
-)
+_IF_KEYWORDS = ("then", "elif", "else", "fi")
 _SUBSTITUTION_ADVICE = (
     "Command substitution '$(...)' is not supported; run the inner command separately"
 )
@@ -582,7 +580,7 @@ def to_script(text: str) -> Script:
         elif "&" in token and token not in ("&&", ">&"):
             found.add(to_input(starts[t]), _BACKGROUND_ADVICE)
 
-    script = _parse_tokens(
+    script, _ = _parse_tokens(
         tokens, mask_map, heredocs, lambda t: to_input(starts[t]), found
     )
     found.raise_if_any()
@@ -597,13 +595,17 @@ def _parse_tokens(
     found: _Diagnostics,
     *,
     in_loop: bool = False,
-) -> Script:
+    start_index: int = 0,
+    if_depth: int = 0,
+    in_clause: bool = False,
+) -> tuple[Script, int]:
     """
-    Convert a list of tokens into a Script.
+    Return the script and the index of its closing keyword or end of input.
 
     Structure:
     Script = Pipeline { (";" | "&&" | "||" | NEWLINE) Pipeline }*
     Pipeline = Command { "|" Command }* | "for" Name "in" Word* ";" "do" Script "done"
+             | "if" Script "then" Script { "elif" Script "then" Script }* [ "else" Script ] "fi"
     Command = Word { Arg | Redirect }*
 
     ``at`` gives a token's offset in the script, by its index, for the
@@ -622,7 +624,7 @@ def _parse_tokens(
 
     # The control-flow blocks open, innermost last: a block's opener is
     # reported, and the words that continue and close it ("do", "done",
-    # "then", "fi", "esac") are part of that report.
+    # "esac") are part of that report.
     blocks: list[str] = []
 
     def unmask(token: str) -> str:
@@ -652,13 +654,9 @@ def _parse_tokens(
             elif word == "done":
                 blocks.pop()
         elif word == "if":
-            report(_CONDITIONAL_ADVICE)
-            blocks.append("if")
-        elif word in ("then", "elif", "else", "fi"):
-            if top != "if":
-                report(_CONDITIONAL_ADVICE)
-            elif word == "fi":
-                blocks.pop()
+            found.fail(at(t), "if: put pipes inside the conditional")
+        elif word in _IF_KEYWORDS:
+            found.fail(at(t), f"{word}: unexpected conditional keyword")
         elif word == "case":
             report("control flow is not supported")
             blocks.append("case")
@@ -697,11 +695,78 @@ def _parse_tokens(
             pending_op = op
         current_pipeline_cmds = []
 
-    i = 0
+    def clause(start: int, opener: int) -> tuple[Script, int]:
+        script, end = _parse_tokens(
+            tokens,
+            mask_map,
+            heredocs,
+            at,
+            found,
+            in_loop=in_loop,
+            start_index=start,
+            if_depth=if_depth + 1,
+            in_clause=True,
+        )
+        if not script.pipelines:
+            found.fail(opener, "if: expected a nonempty command list")
+        return script, end
+
+    def append_compound(pipeline: Pipeline, end: int, label: str) -> int:
+        nonlocal pending_op
+        next_token = tokens[end] if end < len(tokens) else None
+        if next_token not in (None, ";", "\n", "&&", "||"):
+            found.fail(
+                at(end),
+                f"{label}, put pipes and redirects inside the "
+                + ("loop" if pipeline.loop else "conditional"),
+            )
+        if pending_op is not None:
+            operators.append(pending_op)
+        pipelines.append(pipeline)
+        pending_op = next_token if next_token in ("&&", "||") else ";"  # type: ignore[assignment]
+        return end + 1 if next_token is not None else end
+
+    def compound_context() -> str | None:
+        if in_clause or (pipelines and pipelines[-1].conditional):
+            return "if"
+        if in_loop or (pipelines and pipelines[-1].loop):
+            return "for"
+        return None
+
+    i = start_index
     while i < len(tokens):
         token = tokens[i]
+        if in_clause and cmd_name is None and token in _IF_KEYWORDS:
+            break
         here = at(i)
         i += 1
+
+        if token == "if" and cmd_name is None:
+            if if_depth >= 16:
+                found.fail(here, "if: nesting exceeds 16 levels")
+            if cmd_redirects:
+                found.fail(here, "if: put redirects inside the conditional")
+            branches = []
+            while True:
+                condition, i = clause(i, here)
+                if i >= len(tokens) or tokens[i] != "then":
+                    found.fail(here, "if: expected '; then' or a newline and 'then'")
+                body, i = clause(i + 1, here)
+                branches.append((condition, body))
+                if i >= len(tokens) or tokens[i] != "elif":
+                    break
+                i += 1
+            otherwise = None
+            if i < len(tokens) and tokens[i] == "else":
+                otherwise, i = clause(i + 1, here)
+            if i >= len(tokens) or tokens[i] != "fi":
+                found.fail(here, "if: expected '; fi' or a newline and 'fi'")
+            i = append_compound(
+                Pipeline(commands=[], conditional=Conditional(branches, otherwise)),
+                i + 1,
+                "if: expected a separator after 'fi'",
+            )
+            continue
 
         if token == "for" and cmd_name is None:
             if in_loop:
@@ -735,37 +800,30 @@ def _parse_tokens(
                 i += 1
             if i == len(tokens):
                 found.fail(here, "for: expected '; done' or a newline and 'done'")
-            body_script = _parse_tokens(
+            body_script, _ = _parse_tokens(
                 tokens[start:i],
                 mask_map,
                 heredocs,
                 lambda t: at(start + t),
                 found,
                 in_loop=True,
+                if_depth=if_depth,
             )
             if not body_script.pipelines:
                 found.fail(here, syntax)
-            i += 1
-            if i < len(tokens) and tokens[i] not in (";", "\n", "&&", "||"):
-                found.fail(
-                    at(i),
-                    "for: expected a separator after 'done', put pipes and redirects inside the loop",
-                )
-            if pending_op is not None:
-                operators.append(pending_op)
-            pipelines.append(
-                Pipeline(commands=[], loop=ForLoop(name, words, body_script))
+            i = append_compound(
+                Pipeline(commands=[], loop=ForLoop(name, words, body_script)),
+                i + 1,
+                "for: expected a separator after 'done'",
             )
-            pending_op = (
-                tokens[i] if i < len(tokens) and tokens[i] in ("&&", "||") else ";"
-            )  # type: ignore[assignment]
-            i += 1
             continue
 
         if token in (";", "\n", "&&", "||"):
-            if (in_loop or (pipelines and pipelines[-1].loop)) and cmd_name is None:
+            if cmd_name is None and (context := compound_context()):
                 if token != "\n" or cmd_redirects:
-                    found.fail(here, "for: expected a command before the separator")
+                    found.fail(
+                        here, f"{context}: expected a command before the separator"
+                    )
             op: Operator = ";" if token == "\n" else token  # type: ignore[assignment]
             flush_pipeline(op)
             continue
@@ -872,13 +930,11 @@ def _parse_tokens(
             else:
                 cmd_args.append(unmask(token))
 
-    if (in_loop or (pipelines and pipelines[-1].loop)) and cmd_name is None:
+    if cmd_name is None and (context := compound_context()):
         if pending_op in ("&&", "||") or cmd_redirects:
-            found.fail(
-                at(len(tokens) - 1), "for: expected a command after the operator"
-            )
+            found.fail(at(i - 1), f"{context}: expected a command after the operator")
 
     # Final flush — use ";" as a dummy op (won't be appended since there's no next pipeline)
     flush_pipeline(";")
 
-    return Script(pipelines=pipelines, operators=operators)
+    return Script(pipelines=pipelines, operators=operators), i

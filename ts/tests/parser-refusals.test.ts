@@ -25,11 +25,6 @@ describe('control flow', () => {
     ['until', 'xargs or find -exec'],
     ['do', 'xargs or find -exec'],
     ['done', 'xargs or find -exec'],
-    ['if', '&& and ||'],
-    ['then', '&& and ||'],
-    ['elif', '&& and ||'],
-    ['else', '&& and ||'],
-    ['fi', '&& and ||'],
     ['case', ''],
     ['esac', ''],
   ])('refuses %s in command position', (keyword, advice) => {
@@ -49,21 +44,18 @@ describe('control flow', () => {
     )
   })
 
-  it('points a conditional at test and the operators', () => {
-    expect(parseError('if [ -f a ]; then echo y; fi').message).toBe(
-      'line 1, col 1: if: control flow is not supported; test with [ ... ] and branch with && and || instead',
+  it.each(['then', 'elif', 'else', 'fi'])('rejects unmatched %s', (keyword) => {
+    expect(parseError(`echo x && ${keyword}`).message).toContain(
+      `line 1, col 11: ${keyword}: unexpected`,
     )
   })
 
-  it.each([
-    'echo x; done',
-    'echo x && then',
-    'echo x || elif',
-    '> out.txt while',
-    '2>err.txt until',
-  ])('refuses a keyword after a separator or redirect: %s', (script) => {
-    expect(parseError(script).message).toContain('control flow is not supported')
-  })
+  it.each(['echo x; done', '> out.txt while', '2>err.txt until'])(
+    'refuses a keyword after a separator or redirect: %s',
+    (script) => {
+      expect(parseError(script).message).toContain('control flow is not supported')
+    },
+  )
 
   it.each([
     ['echo for', 'echo', ['for']],
