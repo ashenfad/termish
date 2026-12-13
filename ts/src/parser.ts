@@ -41,6 +41,12 @@ const WORD_BOUNDARY = new Set([' ', '\t', '|', ';', '<', '>', '&'])
 /** Tokens that can never appear where a redirect target / fd is expected. */
 const NON_TARGET_TOKENS = new Set(['|', ';', '<', '<<', '>', '>>', '>&', '\n', '&&', '||'])
 
+const FD_REDIRECT = /^[0-9]>(?:>|&[0-9])?$/
+
+function invalidTarget(token: string): boolean {
+  return NON_TARGET_TOKENS.has(token) || FD_REDIRECT.test(token)
+}
+
 const FUNCTION_ADVICE =
   "function definitions are not supported; inject reusable commands through execute()'s 'commands' option"
 
@@ -862,6 +868,8 @@ function parseTokens(
         found.fail(here, "Unexpected end of input after '|'")
       }
       const next = tokens[i] as string
+      // A redirect can precede the command after a pipe.
+      if (FD_REDIRECT.test(next)) continue
       i++
       if (next === '|' || next === ';' || next === '\n' || next === '&&' || next === '||') {
         found.fail(at(i - 1), `Expected command after '|', got '${next}'`)
@@ -894,7 +902,7 @@ function parseTokens(
       }
       const target = tokens[i] as string
       i++
-      if (NON_TARGET_TOKENS.has(target)) {
+      if (invalidTarget(target)) {
         found.fail(here, `Expected filename after '${token}', got '${target}'`)
       }
       cmdRedirects.push({ type: token as RedirectType, target: unmask(target) })
@@ -911,7 +919,7 @@ function parseTokens(
       }
       const target = tokens[i] as string
       i++
-      if (NON_TARGET_TOKENS.has(target)) {
+      if (invalidTarget(target)) {
         found.fail(here, `Expected filename after '${token}', got '${target}'`)
       }
       const fd = token[0]
@@ -933,7 +941,7 @@ function parseTokens(
       }
       const targetFd = tokens[i] as string
       i++
-      if (NON_TARGET_TOKENS.has(targetFd)) {
+      if (invalidTarget(targetFd)) {
         found.fail(here, `Expected fd after '>&', got '${targetFd}'`)
       }
       continue

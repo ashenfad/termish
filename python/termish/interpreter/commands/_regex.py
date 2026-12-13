@@ -7,11 +7,29 @@ their bare forms are literal characters. Handed to ``re`` unchanged, the
 operators read as literals, so ``s/a\+/X/`` matched nothing and still
 exited 0, and a bare ``(`` was a syntax error rather than a parenthesis.
 
-With ``-E`` a pattern is already in the syntax ``re`` speaks and is
-passed through untouched; this module is for the other case.
+Extended grep patterns need only the POSIX bracket classes translated.
 """
 
 from __future__ import annotations
+
+import re
+
+# C locale ranges, for use inside a larger bracket expression.
+_CLASSES = {
+    "alnum": r"A-Za-z0-9",
+    "alpha": r"A-Za-z",
+    "blank": r" \t",
+    "cntrl": r"\x00-\x1f\x7f",
+    "digit": r"0-9",
+    "graph": r"\x21-\x7e",
+    "lower": r"a-z",
+    "print": r"\x20-\x7e",
+    "punct": r"\x21-\x2f\x3a-\x40\x5b-\x60\x7b-\x7e",
+    "space": r" \t\n\r\f\v",
+    "upper": r"A-Z",
+    "xdigit": r"A-Fa-f0-9",
+}
+_CLASS = re.compile(r"\[:([a-zA-Z]+):\]")
 
 #: Escaped in BRE they are operators; bare, they are literal characters.
 _SWAPPED = "(){}|+?"
@@ -39,6 +57,12 @@ def bre_to_python(pattern: str) -> str:
     Inside ``[...]`` a backslash is a literal character, as in BRE, and
     a ``]`` right after ``[`` or ``[^`` is a member rather than the end.
     """
+    return posix_to_python(pattern, extended=False)
+
+
+def posix_to_python(pattern: str, *, extended: bool) -> str:
+    if extended and "[:" not in pattern:
+        return pattern
     out: list[str] = []
     i = 0
     n = len(pattern)
@@ -48,8 +72,13 @@ def bre_to_python(pattern: str) -> str:
     while i < n:
         ch = pattern[i]
         if ch == "[":
-            i = _bracket(pattern, i, out)
+            i = _bracket(pattern, i, out, extended)
             at_start = False
+            continue
+        if extended:
+            end = i + (2 if ch == "\\" else 1)
+            out.append(pattern[i:end])
+            i = end
             continue
         if ch == "\\":
             if i + 1 >= n:
@@ -92,9 +121,9 @@ def bre_to_python(pattern: str) -> str:
     return "".join(out)
 
 
-def _bracket(pattern: str, start: int, out: list[str]) -> int:
+def _bracket(pattern: str, start: int, out: list[str], extended: bool) -> int:
     """Copy the bracket expression at ``start`` into ``out``, with its
-    backslashes made literal; return the position after it.
+    BRE backslashes made literal; return the position after it.
 
     An unterminated bracket is copied as far as it goes, for ``re`` to
     refuse in its own words.
@@ -110,6 +139,17 @@ def _bracket(pattern: str, start: int, out: list[str]) -> int:
         i += 1
     while i < n:
         ch = pattern[i]
+        if ch == "[" and (match := _CLASS.match(pattern, i)):
+            name = match[1]
+            if name not in _CLASSES:
+                raise re.error(f"invalid character class: {name}")
+            out.append(_CLASSES[name])
+            i = match.end()
+            continue
+        if extended and ch == "\\":
+            out.append(pattern[i : i + 2])
+            i += 2
+            continue
         i += 1
         if ch == "]":
             out.append("]")

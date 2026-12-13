@@ -1,0 +1,72 @@
+[
+  {
+    "name": "a and c are not whitespace, and a spaced 2 is an argument",
+    "script": "printf 'a\\nb\\n\\nc\\na\\n' > inbox.txt\ngrep -c -v '^[[:space:]]*$' inbox.txt\necho 2 > count.txt\nwc -c count.txt",
+    "stdout": "4\n2 count.txt\n"
+  },
+  {
+    "name": "whitespace classes include spaces and tabs",
+    "files": { "/f": "a\n \t \n\t\n\nc\n" },
+    "script": "grep -c '^[[:space:]]*$' f; grep -Ec '^[[:blank:]]+$' f",
+    "stdout": "3\n2\n"
+  },
+  {
+    "name": "classes combine with other classes and ordinary bracket members",
+    "files": { "/f": "a_4\n1b\nB7\nx!\n" },
+    "script": "grep -E '^[[:alpha:]_][[:lower:][:digit:]_]+$' f; grep '[[:punct:]]$' f",
+    "stdout": "a_4\nB7\nx!\n"
+  },
+  {
+    "name": "negated class matches a non-digit",
+    "files": { "/f": "4\nZ\n9\n" },
+    "script": "grep '^[^[:digit:]]$' f",
+    "stdout": "Z\n"
+  },
+  {
+    "name": "fixed string grep leaves class syntax literal",
+    "files": { "/f": "[[:digit:]]\n4\n" },
+    "script": "grep -F '[[:digit:]]' f",
+    "stdout": "[[:digit:]]\n"
+  },
+  {
+    "name": "unknown class is a grep error",
+    "script": "echo abc | grep '[[:bogus:]]'",
+    "error": "invalid character class",
+    "exitCode": 2
+  },
+  {
+    "name": "tab-separated append and spaced merge preserve digit arguments",
+    "script": "echo 2\t>> f; echo '2'>> f; cat f; echo 2 >&1",
+    "stdout": "2\n2\n2\n"
+  },
+  {
+    "name": "adjacent stderr redirects keep stdout on the pipe",
+    "script": "echo ok 2>err | cat; echo again 2>>err | cat",
+    "stdout": "ok\nagain\n"
+  },
+  {
+    "name": "quoted digits and empty arguments survive a redirect",
+    "script": "echo '' '2'>f; echo 12>>f; echo 1 >>f; cat f",
+    "stdout": " 2\n12\n1\n"
+  },
+  {
+    "name": "a descriptor redirect cannot be a filename",
+    "script": "echo a > 2>file",
+    "error": "Expected filename"
+  },
+  {
+    "name": "a merge target cannot prefix the next redirect",
+    "script": "echo ok 2>&1>f; cat f",
+    "stdout": "ok\n"
+  },
+  {
+    "name": "stderr redirect before the command in a pipeline",
+    "script": "echo ok | 2>err cat",
+    "stdout": "ok\n"
+  },
+  {
+    "name": "sed reports unknown classes in a basic regex",
+    "script": "echo abc | sed 's/[[:bogus:]]/x/'",
+    "error": "invalid character class"
+  }
+]
