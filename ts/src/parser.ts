@@ -6,6 +6,7 @@
  *   text
  *     → extractHeredocs (replace bodies with opaque placeholders)
  *     → handleLineContinuation (strip remaining backslash-newline joins)
+ *     → maskCaptures (pre-parse command substitutions)
  *     → maskQuotes (preserve quoted spans through tokenization)
  *     → tokenize (split into words + operators + newlines)
  *     → parseTokens (build Script AST, unmasking quoted spans)
@@ -16,7 +17,7 @@
  * masked quote placeholders behave as single tokens, and an unquoted
  * `#` at the start of a word begins a comment.
  *
- * Control flow other than if statements and simple for loops, functions, variable assignment, and command and
+ * Control flow other than if statements and simple for loops, functions and
  * arithmetic substitution are not implemented. They fail here, before
  * anything runs, each with a diagnostic that says where it is and what
  * to do instead (rather than as several "command not found" lines),
@@ -25,7 +26,7 @@
  * the text it read, so a token's place in the script is known.
  */
 
-import type { Command, Operator, Pipeline, Redirect, RedirectType, Script } from './ast'
+import type { Capture, Command, Operator, Pipeline, Redirect, RedirectType, Script } from './ast'
 import { ParseError } from './errors'
 import { maskQuotes, unmaskQuotes } from './quote-masker'
 
@@ -53,10 +54,9 @@ const FUNCTION_ADVICE =
 const LOOP_ADVICE = 'control flow is not supported; use xargs or find -exec for iteration'
 const IF_KEYWORDS = ['then', 'elif', 'else', 'fi']
 const SUBSTITUTION_ADVICE =
-  "Command substitution '$(...)' is not supported; run the inner command separately"
+  "Command substitution '$(...)' requires a whole argument or assignment value"
 const ARITHMETIC_ADVICE = 'arithmetic expansion $((...)) is not supported; compute it in code'
-const ASSIGNMENT_ADVICE =
-  "variable assignment is not supported; write the value where it's used, or compute it in code"
+const ASSIGNMENT_ADVICE = 'variable assignment requires a standalone NAME=value other than PWD'
 const BACKGROUND_ADVICE =
   "'&' is not supported: commands run one at a time, in order (for both outputs in one file, use > FILE 2>&1)"
 const CASE_END_ADVICE =
@@ -217,6 +217,91 @@ interface HeredocEntry {
   readonly body: string
 }
 
+/** Mask whole capture words without shifting offsets. A token can consume
+ * only the pipeline pre-parsed at its own position. */
+function maskCaptures(
+  text: string,
+  at: (i: number) => number,
+  found: Diagnostics,
+  captures: Map<number, Capture>,
+): string {
+  const masked = text.split('')
+  let quote = ''
+  let start = 0
+  let i = 0
+  while (i < text.length) {
+    const c = text[i] as string
+    if (c === '\\') {
+      i += 2
+      continue
+    }
+    if (!quote && ' \t\r\n;&|<>'.includes(c)) {
+      start = ++i
+      continue
+    }
+    if (!quote && c === '#' && i === start) {
+      i = text.indexOf('\n', i)
+      if (i < 0) break
+      continue
+    }
+    if (c === '"' || c === "'") {
+      if (!quote) quote = c
+      else if (quote === c) quote = ''
+    }
+    if (quote === "'" || !text.startsWith('$(', i) || text.startsWith('$((', i)) {
+      i++
+      continue
+    }
+    const begin = i - quote.length
+    if (begin !== start && !/^[A-Za-z_][A-Za-z0-9_]*=$/.test(text.slice(start, begin))) {
+      i += 2
+      continue
+    }
+    let j = i + 2
+    let innerQuote = ''
+    for (; j < text.length; j++) {
+      const ch = text[j] as string
+      if (ch === '\\') {
+        j++
+        continue
+      }
+      if (ch === '"' || ch === "'") {
+        if (!innerQuote) innerQuote = ch
+        else if (innerQuote === ch) innerQuote = ''
+      } else if (!innerQuote && ch === ')') break
+      else if (
+        !innerQuote &&
+        ('(;\n'.includes(ch) || text.startsWith('&&', j) || text.startsWith('||', j))
+      )
+        found.fail(at(i), 'Command substitution requires one simple pipeline')
+      else if (innerQuote !== "'" && text.startsWith('$(', j))
+        found.fail(at(i), 'Command substitution cannot nest')
+    }
+    const end = j + 1 + quote.length
+    if (
+      j >= text.length ||
+      (quote && text[j + 1] !== quote) ||
+      (end < text.length && !' \t\r\n;&|<>'.includes(text[end] as string))
+    )
+      found.fail(at(i), SUBSTITUTION_ADVICE)
+    let script: Script
+    try {
+      script = parseScript(text.slice(i + 2, j), false)
+    } catch (error) {
+      if (!(error instanceof ParseError)) throw error
+      return found.fail(at(i), `Command substitution: ${error.message}`)
+    }
+    const pipeline = script.pipelines[0]
+    if (script.pipelines.length !== 1 || !pipeline?.commands.length)
+      return found.fail(at(i), 'Command substitution requires one simple pipeline')
+    captures.set(at(start), { pipeline })
+    masked.fill('_', begin, end)
+    quote = ''
+    i = end
+  }
+  return masked.join('')
+}
+
 /**
  * Parse shell script text into a `Script` AST. Throws `ParseError`
  * on invalid syntax.
@@ -225,14 +310,28 @@ interface HeredocEntry {
  * pipelines), matching termish-py.
  */
 export function toScript(text: string): Script {
+  return parseScript(text, true)
+}
+
+function parseScript(text: string, allowCapture: boolean): Script {
   if (!text || !text.trim()) {
     return { pipelines: [], operators: [] }
   }
   const found = new Diagnostics(text)
   const extracted = extractHeredocs(text, found)
   const joined = handleLineContinuation(extracted.text)
-  const { masked, map } = maskQuotes(joined.text)
-  const maskOrigin = traceMask(joined.text, masked, map)
+  const captures = new Map<number, Capture>()
+  const source =
+    allowCapture && joined.text.includes('$(')
+      ? maskCaptures(
+          joined.text,
+          (i) => extracted.origin[joined.origin[i] as number] as number,
+          found,
+          captures,
+        )
+      : joined.text
+  const { masked, map } = maskQuotes(source)
+  const maskOrigin = traceMask(source, masked, map)
   const toInput = (i: number): number =>
     extracted.origin[joined.origin[maskOrigin[i] as number] as number] as number
   const open = unclosedQuote(masked)
@@ -253,7 +352,9 @@ export function toScript(text: string): Script {
     extracted.heredocs,
     (t) => toInput(starts[t] as number),
     found,
+    captures,
   )
+  for (const offset of captures.keys()) found.add(offset, SUBSTITUTION_ADVICE)
   found.throwIfAny()
   return script
 }
@@ -638,6 +739,7 @@ function parseTokens(
   heredocs: ReadonlyMap<string, HeredocEntry>,
   at: (token: number) => number,
   found: Diagnostics,
+  captures: Map<number, Capture>,
   inLoop = false,
   startIndex = 0,
   ifDepth = 0,
@@ -652,7 +754,7 @@ function parseTokens(
   // In-flight command being built.
   let cmdName: string | null = null
   let cmdStart = 0
-  let cmdArgs: string[] = []
+  let cmdArgs: (string | Capture)[] = []
   let cmdRedirects: Redirect[] = []
 
   // The control-flow blocks open, innermost last: a block's opener is
@@ -692,7 +794,14 @@ function parseTokens(
     } else if (word === 'function') {
       report(FUNCTION_ADVICE)
     } else if (ASSIGNMENT.test(unmask(word))) {
-      found.add(at(t), `${unmask(word)}: ${ASSIGNMENT_ADVICE}`)
+      const next = tokens[t + 1]
+      if (
+        currentPipelineCmds.length ||
+        cmdRedirects.length ||
+        word.startsWith('PWD=') ||
+        (next !== undefined && ![';', '\n', '&&', '||'].includes(next))
+      )
+        found.add(at(t), `${unmask(word)}: ${ASSIGNMENT_ADVICE}`)
     }
   }
 
@@ -721,7 +830,13 @@ function parseTokens(
     flushCommand()
     if (currentPipelineCmds.length > 0) {
       if (pendingOp !== null) operators.push(pendingOp)
-      pipelines.push({ commands: currentPipelineCmds })
+      const first = currentPipelineCmds[0] as Command
+      if (ASSIGNMENT.test(first.name)) {
+        const eq = first.name.indexOf('=')
+        const value = captures.get(cmdStart) ?? first.name.slice(eq + 1)
+        captures.delete(cmdStart)
+        pipelines.push({ commands: [], assignment: { name: first.name.slice(0, eq), value } })
+      } else pipelines.push({ commands: currentPipelineCmds })
       pendingOp = op
     }
     currentPipelineCmds = []
@@ -734,6 +849,7 @@ function parseTokens(
       heredocs,
       at,
       found,
+      captures,
       inLoop,
       start,
       ifDepth + 1,
@@ -831,6 +947,7 @@ function parseTokens(
         heredocs,
         (t) => at(start + t),
         found,
+        captures,
         true,
         0,
         ifDepth,
@@ -961,7 +1078,9 @@ function parseTokens(
       cmdName = unmask(token)
       cmdStart = here
     } else {
-      cmdArgs.push(unmask(token))
+      if (captures.has(here) && ASSIGNMENT.test(token)) found.fail(here, SUBSTITUTION_ADVICE)
+      cmdArgs.push(captures.get(here) ?? unmask(token))
+      captures.delete(here)
     }
   }
 

@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- Both shells support script-local standalone assignments and `$(pipeline)` as a whole argument or assignment value. Each capture accepts up to 1 MiB of stdout.
+
+### Changed
+- Parsed command arguments can now include a `Capture` node. The arguments passed to handlers remain strings.
+- Quoted variable expansion preserves escaped quotes inside JSON values.
+
 ## [0.6.0] - 2026-12-12
 
 ### Added

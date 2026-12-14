@@ -15,11 +15,11 @@ import io
 import re
 from collections.abc import Callable, Mapping
 
-from termish.ast import Pipeline, Script
+from termish.ast import Capture, Pipeline, Script
 from termish.context import CommandContext, CommandResult, PipeStream
 from termish.errors import CommandFunc, TerminalError
 from termish.fs import FileSystem
-from termish.quote_masker import mask_quotes, unmask_and_unquote
+from termish.quote_masker import mask_quotes, unmask_quotes, unquote
 
 from .brace import expand_braces, parameter_end
 from .commands import (
@@ -255,7 +255,11 @@ def _execute_script_inner(
     # travels via the raised TerminalError instead (no duplication).
     pending_diag = ""
 
+    saved: dict[str, str | None] = {}
+    loop_name: str | None = None
+
     def run(script: Script) -> None:
+        nonlocal loop_name
         nonlocal last_succeeded, last_error, last_exit_code, pending_diag
 
         for i, pipeline in enumerate(script.pipelines):
@@ -293,7 +297,17 @@ def _execute_script_inner(
 
             try:
                 loop = pipeline.loop
-                if loop is None:
+                if pipeline.assignment:
+                    name, word = pipeline.assignment
+                    value = (
+                        _capture(word, fs, final_output, env, last_exit_code, pipefail)
+                        if isinstance(word, Capture)
+                        else _expand_word(word, _variables(env, fs), last_exit_code)
+                    )
+                    if name != loop_name:
+                        saved.setdefault(name, env.get(name))
+                    env[name] = value
+                elif loop is None:
                     _execute_pipeline(
                         pipeline, fs, final_output, env, last_exit_code, pipefail
                     )
@@ -317,12 +331,14 @@ def _execute_script_inner(
                 pending_diag = _diagnostic(last_error)
             else:
                 if loop is not None and values:
+                    loop_name = loop.name
                     previous = env.get(loop.name)
                     try:
                         for value in values:
                             env[loop.name] = value
                             run(loop.body)
                     finally:
+                        loop_name = None
                         if previous is None:
                             env.pop(loop.name, None)
                         else:
@@ -339,6 +355,12 @@ def _execute_script_inner(
         raise TerminalError(
             e.message, partial_output=_transcript(final_output), exit_code=e.exit_code
         ) from None
+    finally:
+        for name, previous in saved.items():
+            if previous is None:
+                env.pop(name, None)
+            else:
+                env[name] = previous
 
     if last_error is not None:
         raise TerminalError(
@@ -363,6 +385,35 @@ def _transcript(output: io.BytesIO) -> str:
     return output.getvalue().decode("utf-8", errors="replace")
 
 
+def _capture(
+    capture: Capture,
+    fs: FileSystem,
+    transcript: io.BytesIO,
+    env: dict[str, str],
+    last_exit_code: int,
+    pipefail: bool,
+) -> str:
+    """Separate stdout from diagnostics. A failed capture aborts expansion."""
+    cwd = fs.getcwd()
+    output = io.BytesIO()
+    try:
+        _execute_pipeline(
+            capture.pipeline,
+            fs,
+            transcript,
+            env.copy(),
+            last_exit_code,
+            pipefail,
+            output,
+        )
+    finally:
+        if fs.getcwd() != cwd:
+            fs.chdir(cwd)
+    if output.tell() > 1_048_576:
+        raise TerminalError("Command substitution exceeds 1 MiB")
+    return _transcript(output).rstrip("\n")
+
+
 def _execute_pipeline(
     pipeline: Pipeline,
     fs: FileSystem,
@@ -370,6 +421,7 @@ def _execute_pipeline(
     env: dict[str, str],
     last_exit_code: int,
     pipefail: bool,
+    capture_output: io.BytesIO | None = None,
 ):
     """
     Execute a chain of commands.
@@ -378,6 +430,7 @@ def _execute_pipeline(
     if not pipeline.commands:
         return
 
+    sink = capture_output if capture_output is not None else stdout
     current_input: bytes | None = None
     pending_failure: TerminalError | None = None
 
@@ -394,9 +447,12 @@ def _execute_pipeline(
         # deliberately zsh, not bash: `CMD="echo hello"; $CMD` is
         # "echo hello: command not found", never a silent re-parse.
         variables = _variables(env, fs)
-        words = _expand_args(
-            [cmd_node.name] + cmd_node.args, fs, variables, last_exit_code
-        )
+        words = _expand_args([cmd_node.name], fs, variables, last_exit_code)
+        for arg in cmd_node.args:
+            if isinstance(arg, Capture):
+                words.append(_capture(arg, fs, stdout, env, last_exit_code, pipefail))
+            else:
+                words.extend(_expand_args([arg], fs, variables, last_exit_code))
         if not words:
             # The whole command expanded to nothing (`$EMPTY` alone):
             # a silent no-op, like zsh.  Redirects are not processed.
@@ -477,7 +533,7 @@ def _execute_pipeline(
             """
             data = cmd_stdout.getvalue()
             if not output_redirects:
-                stdout.write(data)
+                sink.write(data)
                 return
             try:
                 write_redirects(data)
@@ -575,7 +631,7 @@ def _execute_pipeline(
             current_input = output_bytes
 
     if current_input:
-        stdout.write(current_input)
+        sink.write(current_input)
 
     # The diagnostic was already shown or redirected.
     if pending_failure is not None:
@@ -695,9 +751,10 @@ def _expand_masked(
     """
     masked = _expand_vars(masked, variables, last_exit_code)
     for token, original in mask_map.items():
+        inner = unquote(original)
         if original[0] == '"':
-            inner = _expand_vars(original[1:-1], variables, last_exit_code)
-            mask_map[token] = '"' + inner + '"'
+            inner = _expand_vars(inner, variables, last_exit_code)
+        mask_map[token] = inner
     return masked
 
 
@@ -720,7 +777,7 @@ def _expand_word(word: str, variables: Variables, last_exit_code: int) -> str:
     if len(words) != 1:
         raise TerminalError(f"{word}: ambiguous redirect")
     only, own = words[0]
-    return unmask_and_unquote(_expand_masked(only, own, variables, last_exit_code), own)
+    return unmask_quotes(_expand_masked(only, own, variables, last_exit_code), own)
 
 
 def _expand_args(
@@ -756,7 +813,7 @@ def _expand_args(
                         expanded.append(masked)
                     continue
 
-            expanded.append(unmask_and_unquote(masked, mask_map))
+            expanded.append(unmask_quotes(masked, mask_map))
 
     return expanded
 

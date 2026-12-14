@@ -75,17 +75,16 @@ export function unmaskQuotes(text: string, map: ReadonlyMap<string, string>): st
 export function unmaskAndUnquote(text: string, map: ReadonlyMap<string, string>): string {
   let result = text
   for (const [token, original] of map) {
-    if (original.length >= 2) {
-      const quoteChar = original[0]
-      let inner = original.slice(1, -1)
-      if (quoteChar === '"') inner = inner.replaceAll('\\"', '"')
-      else if (quoteChar === "'") inner = inner.replaceAll("\\'", "'")
-      result = result.replaceAll(token, () => inner)
-    } else {
-      result = result.replaceAll(token, () => original)
-    }
+    result = result.replaceAll(token, () => unquote(original))
   }
   return result
+}
+
+/** Unescape source quotes before expansion so JSON values stay intact. */
+export function unquote(original: string): string {
+  if (original.length < 2) return original
+  const quote = original[0] as string
+  return original.slice(1, -1).replaceAll(`\\${quote}`, () => quote)
 }
 
 /** Non-cryptographic random hex — collision avoidance only. */

@@ -560,15 +560,13 @@ def test_unmatched_conditional_keyword(keyword):
 
 def test_names_the_line_and_column_of_each_in_order():
     with pytest.raises(ParseError) as exc:
-        to_script('echo a\necho $((2+3))\nN=3\necho "x $(date)"')
+        to_script('echo a\necho $((2+3))\nN=3 echo hi\necho "x $(date)"')
     assert str(exc.value) == "\n".join(
         [
             "line 2, col 6: arithmetic expansion $((...)) is not supported; "
             "compute it in code",
-            "line 3, col 1: N=3: variable assignment is not supported; "
-            "write the value where it's used, or compute it in code",
-            "line 4, col 9: Command substitution '$(...)' is not supported; "
-            "run the inner command separately",
+            "line 3, col 1: N=3: variable assignment requires a standalone NAME=value other than PWD",
+            "line 4, col 9: Command substitution '$(...)' requires a whole argument or assignment value",
         ]
     )
 
@@ -582,11 +580,10 @@ def test_counts_lines_and_columns_in_the_script_as_written():
 
 def test_reports_a_structural_error_with_the_problems_before_it():
     with pytest.raises(ParseError) as exc:
-        to_script("N=1\necho a | | b")
+        to_script("N=1 echo hi\necho a | | b")
     assert str(exc.value) == "\n".join(
         [
-            "line 1, col 1: N=1: variable assignment is not supported; "
-            "write the value where it's used, or compute it in code",
+            "line 1, col 1: N=1: variable assignment requires a standalone NAME=value other than PWD",
             "line 2, col 10: Expected command after '|', got '|'",
         ]
     )

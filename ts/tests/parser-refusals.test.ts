@@ -95,11 +95,11 @@ describe('control flow', () => {
 
 describe('where, and how many', () => {
   it('names the line and column of each, in order', () => {
-    expect(parseError('echo a\necho $((2+3))\nN=3\necho "x $(date)"').message).toBe(
+    expect(parseError('echo a\necho $((2+3))\nN=3 echo hi\necho "x $(date)"').message).toBe(
       [
         'line 2, col 6: arithmetic expansion $((...)) is not supported; compute it in code',
-        "line 3, col 1: N=3: variable assignment is not supported; write the value where it's used, or compute it in code",
-        "line 4, col 9: Command substitution '$(...)' is not supported; run the inner command separately",
+        'line 3, col 1: N=3: variable assignment requires a standalone NAME=value other than PWD',
+        "line 4, col 9: Command substitution '$(...)' requires a whole argument or assignment value",
       ].join('\n'),
     )
   })
@@ -111,9 +111,9 @@ describe('where, and how many', () => {
   })
 
   it('reports a structural error with the problems before it', () => {
-    expect(parseError('N=1\necho a | | b').message).toBe(
+    expect(parseError('N=1 echo hi\necho a | | b').message).toBe(
       [
-        "line 1, col 1: N=1: variable assignment is not supported; write the value where it's used, or compute it in code",
+        'line 1, col 1: N=1: variable assignment requires a standalone NAME=value other than PWD',
         "line 2, col 10: Expected command after '|', got '|'",
       ].join('\n'),
     )

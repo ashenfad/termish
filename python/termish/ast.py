@@ -50,6 +50,13 @@ class Redirect(Node):
 
 
 @dataclass(frozen=True)
+class Capture(Node):
+    """A whole argument or assignment value supplied by one pipeline."""
+
+    pipeline: "Pipeline"
+
+
+@dataclass(frozen=True)
 class Command(Node):
     """
     Represents a single executable command invocation.
@@ -63,7 +70,7 @@ class Command(Node):
     """
 
     name: str
-    args: list[str] = field(default_factory=list)
+    args: list[str | Capture] = field(default_factory=list)
     redirects: list[Redirect] = field(default_factory=list)
 
 
@@ -99,6 +106,7 @@ class Pipeline(Node):
     commands: list[Command]
     loop: ForLoop | None = None
     conditional: Conditional | None = None
+    assignment: tuple[str, str | Capture] | None = None
 
 
 @dataclass(frozen=True)

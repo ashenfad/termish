@@ -201,24 +201,24 @@
     "error": "line 1, col 14: arithmetic expansion $((...)) is not supported"
   },
   {
-    "name": "an assignment is named as such",
-    "script": "N=3",
-    "error": "line 1, col 1: N=3: variable assignment is not supported"
+    "name": "standalone assignment",
+    "script": "N=3; echo $N",
+    "stdout": "3\n"
   },
   {
     "name": "an assignment before a command too",
     "script": "echo ok\nN=3 echo hi",
-    "error": "line 2, col 1: N=3: variable assignment is not supported"
+    "error": "line 2, col 1: N=3: variable assignment requires"
   },
   {
     "name": "command substitution in double quotes, with where it is",
     "script": "echo \"n=$(wc -l < f)\"",
-    "error": "line 1, col 9: Command substitution '$(...)' is not supported"
+    "error": "line 1, col 9: Command substitution '$(...)' requires"
   },
   {
     "name": "every problem is reported at once, a loop once",
-    "script": "echo ok\nwhile true; do echo hi; done\nX=1\necho $(pwd)",
-    "error": "line 2, col 1: while: control flow is not supported; use xargs or find -exec for iteration\nline 3, col 1: X=1: variable assignment is not supported"
+    "script": "echo ok\nwhile true; do echo hi; done\nX=1 echo hi\necho $(pwd)",
+    "error": "line 2, col 1: while: control flow is not supported; use xargs or find -exec for iteration\nline 3, col 1: X=1: variable assignment requires"
   },
   {
     "name": "nothing runs when anything is reported",

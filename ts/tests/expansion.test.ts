@@ -5,7 +5,7 @@
 
 import { beforeEach, describe, expect, it } from 'vitest'
 import { MemoryFS } from '../src/fs/memory'
-import { type CommandHandler, ParseError, TerminalError, execute } from '../src/index'
+import { type CommandHandler, TerminalError, execute } from '../src/index'
 
 const bytes = (s: string): Uint8Array => new TextEncoder().encode(s)
 const text = (b: Uint8Array): string => new TextDecoder().decode(b)
@@ -186,8 +186,8 @@ describe('forms with $ that stay literal', () => {
     expect(await execute('echo $1', fs)).toBe('$1\n')
   })
 
-  it('refuses command substitution, unless single-quoted', async () => {
-    await expect(execute('echo $(pwd)', fs)).rejects.toThrow(ParseError)
+  it('captures whole arguments, protecting single quotes', async () => {
+    expect(await execute('echo $(pwd)', fs)).toBe('/\n')
     await expect(execute('echo "now: $(pwd)"', fs)).rejects.toThrow(/Command substitution/)
     expect(await execute("echo '$(pwd)'", fs)).toBe('$(pwd)\n')
   })
@@ -268,4 +268,31 @@ describe('braces', () => {
   it('expand in the command name', async () => {
     expect(await execute('{echo,hi}', fs)).toBe('hi\n')
   })
+})
+
+it('captures injected commands, preserving the host binding on failure', async () => {
+  const env = { f: 'old' }
+  const calls: unknown[] = []
+  const payload = '{"title":"a \\"quote\\" $X *"}'
+  const read: CommandHandler = async (ctx) => {
+    ctx.stdout.write(`${payload}\n\n`)
+    ctx.env.f = 'inner'
+    return { exitCode: 0, stderr: 'warning' }
+  }
+  const send: CommandHandler = async (ctx) => {
+    calls.push([ctx.env.f, ctx.args])
+  }
+  await expect(
+    execute('f="a b"; ws-curl --json "$(read "$f")"; echo $MISSING', fs, {
+      env,
+      commands: { 'ws-curl': send, read },
+    }),
+  ).rejects.toMatchObject({ partialOutput: 'warning\n' })
+  expect(calls).toEqual([['a b', ['--json', payload]]])
+  expect(env).toEqual({ f: 'old' })
+})
+
+it('rejects large captures', async () => {
+  await fs.write('/large', new Uint8Array(1_048_577).fill(120))
+  await expect(execute('echo $(cat large)', fs)).rejects.toThrow(/exceeds 1 MiB/)
 })

@@ -153,8 +153,8 @@
     "error": "expected a command"
   },
   {
-    "name": "reject for x in a; do X=1 done",
-    "script": "echo before; for x in a; do\nX=1\ndone",
+    "name": "reject for x in a; do X=1 echo hi done",
+    "script": "echo before; for x in a; do\nX=1 echo hi\ndone",
     "stdout": "",
     "error": "line 2, col 1: X=1"
   }

@@ -122,11 +122,35 @@ a host's own commands included.
   `\(...\)`, `\|`) unless given `-E`; `grep` exits 1 when nothing
   matches and 2 on an error.
 - **Refused, with advice:** `while`, `until`, `case` (and `;;`),
-  function definitions, variable assignment, `$(...)` and `$((...))`,
+  function definitions, `$((...))`,
   here-strings (`<<<`), and `&` (a background job, or bash's `&>`) are
   parse errors that say where they are (line and column) and what to use
   instead (xargs, `find -exec`, `&&` / `||`), as is an unterminated
   quote. Every one in a script is reported at once, and nothing runs.
+
+Use standalone `NAME=value` to bind a variable until the script exits,
+including in subsequent commands and loop iterations. The loop variable
+still resets on each iteration and is restored when the loop ends.
+Assignments restore the caller's previous bindings even on failure.
+Assign one name at a time, excluding `PWD`. Prefix assignments, pipes
+and redirects on the assignment itself are unsupported.
+
+```sh
+for d in monday tuesday; do
+  f=$(ls $d/*.json | head -1) && echo "$(cat "$f")"
+done
+```
+
+`$(...)` runs one Termish pipeline as a whole argument or assignment value.
+Use it bare or double-quoted. The result is one literal UTF-8 value, even
+when empty. Trailing newlines are removed. Captures over 1 MiB before
+trimming fail. Stderr follows normal routing. A failed capture skips
+the consuming command or assignment and propagates its status. The
+pipeline inherits `pipefail`, injected commands and the filesystem.
+File changes persist, while environment and cwd changes stay local.
+Nested captures, command lists, embedded substitutions such as
+`"prefix$(pwd)"`, and captures in command names, loop lists and
+redirect targets are unsupported.
 
 Heredoc bodies are extracted before tokenization, so quotes, pipes, redirects,
 and backslashes inside them are literal. Bare, single-quoted, and double-quoted

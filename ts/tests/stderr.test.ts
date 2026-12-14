@@ -382,7 +382,7 @@ describe('displayStderr', () => {
   })
 
   it('leaves a parse error alone', async () => {
-    await expect(execute('echo $(pwd)', fs)).rejects.toBeInstanceOf(ParseError)
+    await expect(execute('echo $((1))', fs)).rejects.toBeInstanceOf(ParseError)
   })
 
   it('names the command once under xargs', async () => {

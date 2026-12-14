@@ -112,8 +112,8 @@
     "error": "expected a command"
   },
   {
-    "name": "reject if true; then echo ok; else X=bad; fi",
-    "script": "echo before; if true; then echo ok; else X=bad; fi",
+    "name": "reject if true; then echo ok; else X=bad echo fail; fi",
+    "script": "echo before; if true; then echo ok; else X=bad echo fail; fi",
     "stdout": "",
     "error": "variable assignment"
   },
