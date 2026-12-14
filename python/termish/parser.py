@@ -526,9 +526,16 @@ def _mask_captures(
             continue
         j = i + 2
         inner_quote = ""
+        word_start = True
         while j < len(text):
             ch = text[j]
-            if ch == "\\":
+            if ch == "#" and word_start:
+                # A comment hides every possible terminator on this line.
+                found.fail(
+                    at(i), "Command substitution has no closing ')' before comment"
+                )
+            if ch == "\\" and inner_quote != "'":
+                word_start = False
                 j += 2
                 continue
             if ch in "'\"":
@@ -542,6 +549,7 @@ def _mask_captures(
                 found.fail(at(i), "Command substitution requires one simple pipeline")
             elif inner_quote != "'" and text.startswith("$(", j):
                 found.fail(at(i), "Command substitution cannot nest")
+            word_start = not inner_quote and ch in _WORD_BREAKS
             j += 1
         end = j + 1 + len(quote)
         if (
