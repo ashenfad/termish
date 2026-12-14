@@ -204,6 +204,8 @@ export async function executeScript(
               typeof word === 'string'
                 ? expandWord(word, variables(env, fs), lastExitCode)
                 : await capture(word, state)
+            if (encode(value).byteLength > 1_048_576)
+              throw new TerminalError('Assignment exceeds 1 MiB')
             if (name !== loopName && !saved.has(name))
               saved.set(name, Object.getOwnPropertyDescriptor(env, name))
             Object.defineProperty(env, name, {

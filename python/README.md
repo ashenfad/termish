@@ -117,7 +117,8 @@ done
 `$(...)` runs one Termish pipeline as a whole argument or assignment value.
 Use it bare or double-quoted. The result is one literal UTF-8 value, even
 when empty. Trailing newlines are removed. Captures over 1 MiB before
-trimming fail. Stderr follows normal routing. A failed capture skips
+trimming fail. Each assigned value also has a 1 MiB limit after expansion.
+Stderr follows normal routing. A failed capture skips
 the consuming command or assignment and propagates its status. The
 pipeline inherits `pipefail`, injected commands and the filesystem.
 File changes persist, while environment and cwd changes stay local.
