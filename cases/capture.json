@@ -1,5 +1,22 @@
 [
   {
+    "name": "comment hides capture close and subsequent commands",
+    "script": "echo before; echo $(echo hi # ); echo after",
+    "stdout": "",
+    "error": "Command substitution"
+  },
+  {
+    "name": "quoted capture still respects its inner comments",
+    "script": "echo \"$(echo hi # )\"; echo after",
+    "stdout": "",
+    "error": "Command substitution"
+  },
+  {
+    "name": "hash within words and quotes stays literal",
+    "script": "echo $(echo a#b '#')",
+    "stdout": "a#b #\n"
+  },
+  {
     "name": "repeated assignment cannot grow without bound",
     "script": "x=ab; for i in {1..20}; do x=$x$x; done",
     "stdout": "",

@@ -259,9 +259,14 @@ function maskCaptures(
     }
     let j = i + 2
     let innerQuote = ''
+    let wordStart = true
     for (; j < text.length; j++) {
       const ch = text[j] as string
-      if (ch === '\\') {
+      // A comment hides every possible terminator on this line.
+      if (ch === '#' && wordStart)
+        found.fail(at(i), "Command substitution has no closing ')' before comment")
+      if (ch === '\\' && innerQuote !== "'") {
+        wordStart = false
         j++
         continue
       }
@@ -276,6 +281,7 @@ function maskCaptures(
         found.fail(at(i), 'Command substitution requires one simple pipeline')
       else if (innerQuote !== "'" && text.startsWith('$(', j))
         found.fail(at(i), 'Command substitution cannot nest')
+      wordStart = !innerQuote && (WORD_BOUNDARY.has(ch) || ch === '\r')
     }
     const end = j + 1 + quote.length
     if (
