@@ -1,5 +1,11 @@
 # @agex-ts/termish
 
+## 0.7.0
+
+Scripts support local assignments and bounded command substitution.
+Parsed command arguments may now contain Capture nodes. Builtins and
+custom handlers still receive strings. See the [shared changelog](https://github.com/ashenfad/termish/blob/main/CHANGELOG.md) for details.
+
 ## 0.6.0
 
 This release adds shell conditionals, bounded `for` loops and `find -prune`. See the [shared changelog](https://github.com/ashenfad/termish/blob/main/CHANGELOG.md) for supported syntax and limits.

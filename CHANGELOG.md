@@ -7,12 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-13
+
 ### Added
 - Both shells support script-local standalone assignments and `$(pipeline)` as a whole argument or assignment value. Each capture accepts up to 1 MiB of stdout.
 
 ### Changed
 - Parsed command arguments can now include a `Capture` node. The arguments passed to handlers remain strings.
 - Quoted variable expansion preserves escaped quotes inside JSON values.
+
+### Fixed
+- Both shells recognize POSIX character classes in grep and preserve spaced digits before redirections.
 
 ## [0.6.0] - 2026-12-12
 
