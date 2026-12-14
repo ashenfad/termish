@@ -76,20 +76,13 @@ def unmask_and_unquote(text: str, mask_map: Dict[str, str]) -> str:
     This is used when the interpreter executes the command.
     """
     for token, original in mask_map.items():
-        # original is like "foo" or 'bar'
-        if len(original) >= 2:
-            inner = original[1:-1]
-
-            quote_char = original[0]
-            if quote_char == '"':
-                # Unescape \" -> "
-                inner = inner.replace('\\"', '"')
-            elif quote_char == "'":
-                # Unescape \' -> '
-                inner = inner.replace("\\'", "'")
-
-            text = text.replace(token, inner)
-        else:
-            text = text.replace(token, original)
-
+        text = text.replace(token, unquote(original))
     return text
+
+
+def unquote(original: str) -> str:
+    """Remove source quotes and unescape embedded quotes before expansion."""
+    if len(original) < 2:
+        return original
+    quote = original[0]
+    return original[1:-1].replace("\\" + quote, quote)

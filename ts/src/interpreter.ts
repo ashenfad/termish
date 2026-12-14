@@ -29,7 +29,7 @@
  * `partialOutput` and the failure's exit code.
  */
 
-import type { Pipeline, Redirect, Script } from './ast'
+import type { Capture, Pipeline, Redirect, Script } from './ast'
 import { expandBraces, parameterEnd } from './brace'
 import { BUILTINS } from './builtins/index'
 import { ByteStdin, ByteStdout, EMPTY, concat, decode, encode } from './bytes'
@@ -40,7 +40,7 @@ import { resolve } from './fs/path'
 import type { FileSystem } from './fs/protocol'
 import { toScript } from './parser'
 import { expand as expandPathname, hasMagic } from './pathglob'
-import { maskQuotes, unmaskAndUnquote } from './quote-masker'
+import { maskQuotes, unmaskQuotes, unquote } from './quote-masker'
 
 export interface ExecuteOptions {
   /** Run downstream stages even after a command fails and keep the
@@ -139,6 +139,9 @@ export async function executeScript(
   // instead, so it is never shown twice.
   let pendingDiagnostic = ''
 
+  const saved = new Map<string, PropertyDescriptor | undefined>()
+  let loopName: string | undefined
+
   async function run(script: Script): Promise<TerminalError | null> {
     for (let i = 0; i < script.pipelines.length; i++) {
       if (signal.aborted) {
@@ -186,7 +189,7 @@ export async function executeScript(
           values = await expandArgs(loop.words, fs, variables(env, fs), lastExitCode)
           if (values.length > 10_000) throw new TerminalError('for: more than 10000 iterations')
         } else {
-          await executePipeline(pipeline, {
+          const state: Run = {
             fs,
             commands,
             signal,
@@ -194,7 +197,22 @@ export async function executeScript(
             pipefail: opts.pipefail ?? false,
             lastExitCode,
             transcript,
-          })
+          }
+          if (pipeline.assignment) {
+            const { name, value: word } = pipeline.assignment
+            const value =
+              typeof word === 'string'
+                ? expandWord(word, variables(env, fs), lastExitCode)
+                : await capture(word, state)
+            if (name !== loopName && !saved.has(name))
+              saved.set(name, Object.getOwnPropertyDescriptor(env, name))
+            Object.defineProperty(env, name, {
+              value,
+              writable: true,
+              enumerable: true,
+              configurable: true,
+            })
+          } else await executePipeline(pipeline, state)
         }
       } catch (e) {
         if (e instanceof UnboundVariable) {
@@ -215,6 +233,7 @@ export async function executeScript(
       }
       if (loop && values.length) {
         // Define an own data property even for names such as __proto__.
+        loopName = loop.name
         const previous = Object.getOwnPropertyDescriptor(env, loop.name)
         try {
           for (const value of values) {
@@ -227,6 +246,7 @@ export async function executeScript(
             await run(loop.body)
           }
         } finally {
+          loopName = undefined
           if (previous) Object.defineProperty(env, loop.name, previous)
           else delete env[loop.name]
         }
@@ -240,7 +260,14 @@ export async function executeScript(
 
     return lastError
   }
-  lastError = await run(script)
+  try {
+    lastError = await run(script)
+  } finally {
+    for (const [name, previous] of saved) {
+      if (previous) Object.defineProperty(env, name, previous)
+      else delete env[name]
+    }
+  }
   if (lastError !== null) {
     throw new TerminalError(lastError.message, {
       partialOutput: cap(decode(concat(transcript))),
@@ -275,7 +302,24 @@ function applyOutputCap(value: string, limit: number | undefined): string {
   return `${value.slice(0, cut)}\n<truncated: ${remaining} more characters — use head/tail/grep/sed to read a specific range>\n`
 }
 
-async function executePipeline(pipeline: Pipeline, run: Run): Promise<void> {
+/** Capture only stdout. A failed capture aborts argument expansion. */
+async function capture(word: Capture, run: Run): Promise<string> {
+  const cwd = run.fs.getcwd()
+  const output: Uint8Array[] = []
+  try {
+    await executePipeline(word.pipeline, { ...run, env: { ...run.env } }, output)
+  } finally {
+    if (run.fs.getcwd() !== cwd) await run.fs.chdir(cwd)
+  }
+  const bytes = output[0] ?? EMPTY
+  if (bytes.byteLength > 1_048_576) throw new TerminalError('Command substitution exceeds 1 MiB')
+  const text = decode(bytes)
+  let end = text.length
+  while (text[end - 1] === '\n') end--
+  return text.slice(0, end)
+}
+
+async function executePipeline(pipeline: Pipeline, run: Run, sink = run.transcript): Promise<void> {
   if (pipeline.commands.length === 0) return
   const { fs, signal, env, lastExitCode, transcript } = run
 
@@ -295,7 +339,12 @@ async function executePipeline(pipeline: Pipeline, run: Run): Promise<void> {
     // A value with spaces is never split into words: `CMD="echo hi";
     // $CMD` is "echo hi: command not found", never a silent re-parse.
     const vars = variables(env, fs)
-    const words = await expandArgs([cmd.name, ...cmd.args], fs, vars, lastExitCode)
+    const words = await expandArgs([cmd.name], fs, vars, lastExitCode)
+    for (const arg of cmd.args) {
+      if (typeof arg === 'string') {
+        for (const word of await expandArgs([arg], fs, vars, lastExitCode)) words.push(word)
+      } else words.push(await capture(arg, run))
+    }
     if (words.length === 0) {
       // The whole command expanded to nothing: a silent no-op.
       // Its redirects are not processed.
@@ -361,7 +410,7 @@ async function executePipeline(pipeline: Pipeline, run: Run): Promise<void> {
     const drainPartial = async (): Promise<void> => {
       const data = stdout.value()
       if (outputRedirects.length === 0) {
-        if (data.byteLength > 0) transcript.push(data)
+        if (data.byteLength > 0) sink.push(data)
         return
       }
       await writeRedirects(data).catch(() => undefined)
@@ -449,7 +498,7 @@ async function executePipeline(pipeline: Pipeline, run: Run): Promise<void> {
     }
   }
 
-  if (currentInput.byteLength > 0) transcript.push(currentInput)
+  if (currentInput.byteLength > 0) sink.push(currentInput)
 
   // The diagnostic was already shown or redirected.
   if (pendingFailure !== null) {
@@ -583,9 +632,8 @@ function expandMasked(
 ): string {
   const expanded = expandVars(masked, vars, lastExitCode)
   for (const [token, original] of map) {
-    if (original[0] === '"') {
-      map.set(token, `"${expandVars(original.slice(1, -1), vars, lastExitCode)}"`)
-    }
+    const inner = unquote(original)
+    map.set(token, original[0] === '"' ? expandVars(inner, vars, lastExitCode) : inner)
   }
   return expanded
 }
@@ -607,7 +655,7 @@ function expandWord(word: string, vars: Variables, lastExitCode: number): string
   const words = braced(masked, map)
   if (words.length !== 1) throw new TerminalError(`${word}: ambiguous redirect`)
   const [only, own] = words[0] as [string, Map<string, string>]
-  return unmaskAndUnquote(expandMasked(only, own, vars, lastExitCode), own)
+  return unmaskQuotes(expandMasked(only, own, vars, lastExitCode), own)
 }
 
 /**
@@ -641,7 +689,7 @@ async function expandArgs(
           continue
         }
       }
-      out.push(unmaskAndUnquote(expanded, map))
+      out.push(unmaskQuotes(expanded, map))
     }
   }
   return out

@@ -40,16 +40,22 @@ export interface Redirect {
   readonly content?: string
 }
 
+/** A whole argument or assignment value supplied by one pipeline. */
+export interface Capture {
+  readonly pipeline: Pipeline
+}
+
 /** A single executable command invocation. */
 export interface Command {
   readonly name: string
-  readonly args: readonly string[]
+  readonly args: readonly (string | Capture)[]
   readonly redirects: readonly Redirect[]
 }
 
 /** A sequence of commands connected by pipes (stdout → stdin). */
 export interface Pipeline {
   readonly commands: readonly Command[]
+  readonly assignment?: { name: string; value: string | Capture }
   /** Try conditions in order, running at most one body. */
   readonly conditional?: {
     readonly branches: readonly { condition: Script; body: Script }[]

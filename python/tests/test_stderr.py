@@ -399,7 +399,7 @@ class TestDisplayStderr:
         from termish import ParseError
 
         with pytest.raises(ParseError):
-            execute("echo $(pwd)", fs)
+            execute("echo $((1))", fs)
 
     def test_xargs_names_its_command_once(self, fs):
         e = self._fail("echo /w /nope | xargs ls", fs)

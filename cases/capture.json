@@ -1,0 +1,171 @@
+[
+  {
+    "name": "calendar payloads in loop",
+    "script": "for d in a b; do f=$(ls $d/*.json | head -1); echo --json \"$(cat \"$f\")\"; done",
+    "stdout": "--json {\"a\": \"x y\"}\n--json two\nlines\n",
+    "files": {
+      "/a/one file.json": "{\"a\": \"x y\"}\n\n",
+      "/a/two.json": "no",
+      "/b/b.json": "two\nlines\n"
+    }
+  },
+  {
+    "name": "assignment, loop restore and empty value",
+    "script": "x=\"before loop\"; for x in a b; do x=$x!; y=$x; done; z=; echo \"$x\" \"$y\" \"$z\"",
+    "stdout": "before loop b! \n"
+  },
+  {
+    "name": "capture is never rescanned or globbed",
+    "script": "echo $(cat file) \"$(echo ')')\"",
+    "stdout": "$(pwd) * $X ; ok )\n",
+    "files": {
+      "/file": "$(pwd) * $X ; ok\n"
+    }
+  },
+  {
+    "name": "skip unused capture",
+    "script": "false && v=$(cat missing); if true; then v=\"$(echo ok)\"; fi; echo \"$v\"",
+    "stdout": "ok\n"
+  },
+  {
+    "name": "capture failure skips consumer and assignment",
+    "script": "v=old; v=$(false) || echo $v; echo no $(false) || echo $?",
+    "stdout": "old\n1\n"
+  },
+  {
+    "name": "pipefail applies to captures",
+    "script": "v=$(false | cat) || echo $?",
+    "stdout": "1\n",
+    "pipefail": true
+  },
+  {
+    "name": "isolated cwd with shared files",
+    "script": "mkdir sub; v=$(cd sub | pwd); echo $v; pwd",
+    "stdout": "/sub\n/\n"
+  },
+  {
+    "name": "quoted inner pipe and redirection",
+    "script": "echo \"$(cat < file | head -1)\"",
+    "stdout": "a | b\n",
+    "files": {
+      "/file": "a | b\nother"
+    }
+  },
+  {
+    "name": "capture with default environment and literal wildcards",
+    "script": "x=*.json; echo \"$x\"; __proto__=ok; echo \"$__proto__\"",
+    "stdout": "*.json\nok\n",
+    "files": {
+      "/a.json": ""
+    }
+  },
+  {
+    "name": "heredoc literal",
+    "script": "cat <<EOF\n$(pwd)\nEOF\necho $(pwd)",
+    "stdout": "$(pwd)\n/\n"
+  },
+  {
+    "name": "reject echo $(echo $(pwd))",
+    "script": "echo before; echo $(echo $(pwd))",
+    "stdout": "",
+    "error": "Command substitution"
+  },
+  {
+    "name": "reject echo $(true; false)",
+    "script": "echo before; echo $(true; false)",
+    "stdout": "",
+    "error": "Command substitution"
+  },
+  {
+    "name": "reject echo $(true && false)",
+    "script": "echo before; echo $(true && false)",
+    "stdout": "",
+    "error": "Command substitution"
+  },
+  {
+    "name": "reject echo $(pwd",
+    "script": "echo before; echo $(pwd",
+    "stdout": "",
+    "error": "Command substitution"
+  },
+  {
+    "name": "reject echo $(pwd)x",
+    "script": "echo before; echo $(pwd)x",
+    "stdout": "",
+    "error": "Command substitution"
+  },
+  {
+    "name": "reject echo > $(pwd)",
+    "script": "echo before; echo > $(pwd)",
+    "stdout": "",
+    "error": "Command substitution"
+  },
+  {
+    "name": "reject $(pwd)",
+    "script": "echo before; $(pwd)",
+    "stdout": "",
+    "error": "Command substitution"
+  },
+  {
+    "name": "reject echo $()",
+    "script": "echo before; echo $()",
+    "stdout": "",
+    "error": "Command substitution"
+  },
+  {
+    "name": "reject echo $(x=1)",
+    "script": "echo before; echo $(x=1)",
+    "stdout": "",
+    "error": "Command substitution"
+  },
+  {
+    "name": "reject for f in $(pwd); do echo $f; done",
+    "script": "echo before; for f in $(pwd); do echo $f; done",
+    "stdout": "",
+    "error": "Command substitution"
+  },
+  {
+    "name": "reject PWD=x",
+    "script": "echo before; PWD=x",
+    "stdout": "",
+    "error": "variable assignment"
+  },
+  {
+    "name": "reject x=1 | cat",
+    "script": "echo before; x=1 | cat",
+    "stdout": "",
+    "error": "variable assignment"
+  },
+  {
+    "name": "reject x=1 > out",
+    "script": "echo before; x=1 > out",
+    "stdout": "",
+    "error": "variable assignment"
+  },
+  {
+    "name": "reject x=1 y=2",
+    "script": "echo before; x=1 y=2",
+    "stdout": "",
+    "error": "variable assignment"
+  },
+  {
+    "name": "preserve escaped JSON in assigned values",
+    "script": "body=$(cat file); echo \"$body\"",
+    "stdout": "{\"title\": \"a \\\"quote\\\"\"}\n",
+    "files": {
+      "/file": "{\"title\": \"a \\\"quote\\\"\"}"
+    }
+  },
+  {
+    "name": "reject echo x=$(pwd)",
+    "script": "echo before; echo x=$(pwd)",
+    "stdout": "",
+    "error": "Command substitution"
+  },
+  {
+    "name": "reject echo $(pwd &&)",
+    "script": "echo before; echo $(pwd &&)",
+    "stdout": "",
+    "error": "Command substitution"
+  }
+]

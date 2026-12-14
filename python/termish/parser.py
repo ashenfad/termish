@@ -1,6 +1,6 @@
 """Parse shell script text into the AST in ``termish.ast``.
 
-Control flow other than if statements and simple for loops, functions, variable assignment, and command and
+Control flow other than if statements and simple for loops, functions and
 arithmetic substitution are not implemented. They fail here, before
 anything runs, each with a diagnostic that says where it is and what to
 do instead (rather than as several "command not found" lines), and
@@ -16,7 +16,16 @@ import shlex
 import uuid
 from typing import Callable, NoReturn
 
-from .ast import Command, Conditional, ForLoop, Operator, Pipeline, Redirect, Script
+from .ast import (
+    Capture,
+    Command,
+    Conditional,
+    ForLoop,
+    Operator,
+    Pipeline,
+    Redirect,
+    Script,
+)
 from .quote_masker import mask_quotes, unmask_quotes
 
 
@@ -39,14 +48,13 @@ _FUNCTION_ADVICE = (
 _LOOP_ADVICE = "control flow is not supported; use xargs or find -exec for iteration"
 _IF_KEYWORDS = ("then", "elif", "else", "fi")
 _SUBSTITUTION_ADVICE = (
-    "Command substitution '$(...)' is not supported; run the inner command separately"
+    "Command substitution '$(...)' requires a whole argument or assignment value"
 )
 _ARITHMETIC_ADVICE = (
     "arithmetic expansion $((...)) is not supported; compute it in code"
 )
 _ASSIGNMENT_ADVICE = (
-    "variable assignment is not supported; "
-    "write the value where it's used, or compute it in code"
+    "variable assignment requires a standalone NAME=value other than PWD"
 )
 _BACKGROUND_ADVICE = (
     "'&' is not supported: commands run one at a time, in order "
@@ -480,6 +488,81 @@ def _unclosed_quote(masked: str) -> int | None:
     return None
 
 
+def _mask_captures(
+    text: str, at: Callable[[int], int], found: _Diagnostics
+) -> tuple[str, dict[int, Capture]]:
+    """Hide complete capture words before quote masking. Preserve offsets
+    so a token can consume only the pipeline parsed at its own position."""
+    captures: dict[int, Capture] = {}
+    masked = list(text)
+    quote = ""
+    start = i = 0
+    while i < len(text):
+        c = text[i]
+        if c == "\\":
+            i += 2
+            continue
+        if not quote and c in " \t\r\n;&|<>":
+            i += 1
+            start = i
+            continue
+        if not quote and c == "#" and i == start:
+            i = text.find("\n", i)
+            if i < 0:
+                break
+            continue
+        if c in "'\"":
+            if not quote:
+                quote = c
+            elif quote == c:
+                quote = ""
+        if quote == "'" or not text.startswith("$(", i) or text.startswith("$((", i):
+            i += 1
+            continue
+        begin = i - len(quote)
+        if begin != start and not _ASSIGNMENT.fullmatch(text[start:begin]):
+            # Keep embedded substitutions visible to the refusal pass.
+            i += 2
+            continue
+        j = i + 2
+        inner_quote = ""
+        while j < len(text):
+            ch = text[j]
+            if ch == "\\":
+                j += 2
+                continue
+            if ch in "'\"":
+                if not inner_quote:
+                    inner_quote = ch
+                elif inner_quote == ch:
+                    inner_quote = ""
+            elif not inner_quote and ch == ")":
+                break
+            elif not inner_quote and (ch in "(;\n" or text.startswith(("&&", "||"), j)):
+                found.fail(at(i), "Command substitution requires one simple pipeline")
+            elif inner_quote != "'" and text.startswith("$(", j):
+                found.fail(at(i), "Command substitution cannot nest")
+            j += 1
+        end = j + 1 + len(quote)
+        if (
+            j >= len(text)
+            or (quote and text[j + 1 : j + 2] != quote)
+            or (end < len(text) and text[end] not in " \t\r\n;&|<>")
+        ):
+            found.fail(at(i), _SUBSTITUTION_ADVICE)
+        try:
+            script = _to_script(text[i + 2 : j], allow_capture=False)
+        except ParseError as error:
+            found.fail(at(i), f"Command substitution: {error}")
+        if len(script.pipelines) != 1 or not script.pipelines[0].commands:
+            found.fail(at(i), "Command substitution requires one simple pipeline")
+        captures[at(start)] = Capture(script.pipelines[0])
+        masked[begin:end] = "_" * (end - begin)
+        quote = ""
+        i = end
+    return "".join(masked), captures
+
+
 def to_script(text: str) -> Script:
     """
     Parse a command string into a Script AST node.
@@ -494,6 +577,10 @@ def to_script(text: str) -> Script:
         ParseError: If the syntax is invalid, or the script uses what
             termish doesn't support; the message says where each is.
     """
+    return _to_script(text, allow_capture=True)
+
+
+def _to_script(text: str, *, allow_capture: bool) -> Script:
     if not text or not text.strip():
         return Script(pipelines=[])
     found = _Diagnostics(text)
@@ -504,6 +591,12 @@ def to_script(text: str) -> Script:
 
     # 0b. Handle line continuation (backslash-newline)
     joined, joined_origin = _handle_line_continuation(extracted)
+
+    captures = {}
+    if allow_capture and "$(" in joined:
+        joined, captures = _mask_captures(
+            joined, lambda i: extracted_origin[joined_origin[i]], found
+        )
 
     # 0c. Drop comments here rather than in shlex, whose commenters
     # start one at any '#', even mid-word, and before masking, which
@@ -518,7 +611,7 @@ def to_script(text: str) -> Script:
     def to_input(i: int) -> int:
         return extracted_origin[joined_origin[uncommented_origin[mask_origin[i]]]]
 
-    # Command and arithmetic substitution are unsupported; report them
+    # Remaining substitutions are unsupported; report them
     # rather than let "$(cmd)" tokenize into mangled args ("$", "(",
     # "cmd", ")") or pass through unexpanded inside double quotes.
     # Checked once comments are gone, so one may mention it.
@@ -603,8 +696,10 @@ def to_script(text: str) -> Script:
             starts.append(start)
 
     script, _ = _parse_tokens(
-        tokens, mask_map, heredocs, lambda t: to_input(starts[t]), found
+        tokens, mask_map, heredocs, lambda t: to_input(starts[t]), found, captures
     )
+    for offset in captures:
+        found.add(offset, _SUBSTITUTION_ADVICE)
     found.raise_if_any()
     return script
 
@@ -615,6 +710,7 @@ def _parse_tokens(
     heredocs: dict[str, tuple[str, str]] | None,
     at: Callable[[int], int],
     found: _Diagnostics,
+    captures: dict[int, Capture],
     *,
     in_loop: bool = False,
     start_index: int = 0,
@@ -641,7 +737,7 @@ def _parse_tokens(
     # Current command build state
     cmd_name: str | None = None
     cmd_start = 0
-    cmd_args: list[str] = []
+    cmd_args: list[str | Capture] = []
     cmd_redirects: list[Redirect] = []
 
     # The control-flow blocks open, innermost last: a block's opener is
@@ -690,7 +786,15 @@ def _parse_tokens(
         elif word == "function":
             report(_FUNCTION_ADVICE)
         elif _ASSIGNMENT.match(unmask(word)):
-            found.add(at(t), f"{unmask(word)}: {_ASSIGNMENT_ADVICE}")
+            if (
+                current_pipeline_cmds
+                or cmd_redirects
+                or word.startswith("PWD=")
+                or (
+                    t + 1 < len(tokens) and tokens[t + 1] not in (";", "\n", "&&", "||")
+                )
+            ):
+                found.add(at(t), f"{unmask(word)}: {_ASSIGNMENT_ADVICE}")
 
     def flush_command():
         nonlocal cmd_name, cmd_args, cmd_redirects
@@ -713,7 +817,15 @@ def _parse_tokens(
         if current_pipeline_cmds:
             if pending_op is not None:
                 operators.append(pending_op)
-            pipelines.append(Pipeline(commands=current_pipeline_cmds))
+            name, sep, value = current_pipeline_cmds[0].name.partition("=")
+            if sep and _ASSIGNMENT.match(current_pipeline_cmds[0].name):
+                pipelines.append(
+                    Pipeline(
+                        commands=[], assignment=(name, captures.pop(cmd_start, value))
+                    )
+                )
+            else:
+                pipelines.append(Pipeline(commands=current_pipeline_cmds))
             pending_op = op
         current_pipeline_cmds = []
 
@@ -724,6 +836,7 @@ def _parse_tokens(
             heredocs,
             at,
             found,
+            captures,
             in_loop=in_loop,
             start_index=start,
             if_depth=if_depth + 1,
@@ -828,6 +941,7 @@ def _parse_tokens(
                 heredocs,
                 lambda t: at(start + t),
                 found,
+                captures,
                 in_loop=True,
                 if_depth=if_depth,
             )
@@ -916,7 +1030,9 @@ def _parse_tokens(
                 cmd_name = unmask(token)
                 cmd_start = here
             else:
-                cmd_args.append(unmask(token))
+                if here in captures and _ASSIGNMENT.match(token):
+                    found.fail(here, _SUBSTITUTION_ADVICE)
+                cmd_args.append(captures.pop(here, unmask(token)))
 
     if cmd_name is None and (context := compound_context()):
         if pending_op in ("&&", "||") or cmd_redirects:

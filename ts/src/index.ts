@@ -1,4 +1,4 @@
-export type { Command, Operator, Pipeline, Redirect, RedirectType, Script } from './ast'
+export type { Capture, Command, Operator, Pipeline, Redirect, RedirectType, Script } from './ast'
 export type { CommandContext, CommandHandler, CommandResult, Stdin, Stdout } from './context'
 export { ParseError, TerminalError, type TerminalErrorOptions } from './errors'
 export { FsError, describeFsError, type FsErrorCode } from './fs/errors'

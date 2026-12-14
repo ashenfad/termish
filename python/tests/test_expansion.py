@@ -249,12 +249,8 @@ class TestNonExpansion:
     def test_dollar_digit_literal(self, fs):
         assert execute("echo $1", fs) == "$1\n"
 
-    def test_command_substitution_rejected(self, fs):
-        """$(...) is unsupported; fail loudly rather than mangle args."""
-        from termish import ParseError
-
-        with pytest.raises(ParseError, match="Command substitution"):
-            execute("echo $(pwd)", fs)
+    def test_command_substitution(self, fs):
+        assert execute("echo $(pwd)", fs) == "/\n"
 
     def test_command_substitution_rejected_in_double_quotes(self, fs):
         from termish import ParseError
@@ -309,3 +305,33 @@ class TestBraces:
     def test_an_escaped_glob_or_separator_is_a_literal(self, fs):
         fs.write("/a.txt", b"")
         assert execute(r"echo \*.txt \; x", fs) == "*.txt ; x\n"
+
+
+def test_capture_injected_commands_and_script_scope(fs):
+    env = {"f": "old"}
+    calls = []
+
+    def read(ctx):
+        ctx.stdout.write('{"title":"a \\"quote\\" $X *"}\n\n')
+        ctx.env["f"] = "inner"
+        return CommandResult(exit_code=0, stderr="warning")
+
+    def send(ctx):
+        calls.append((ctx.env["f"], list(ctx.args)))
+
+    with pytest.raises(TerminalError) as failure:
+        execute(
+            'f="a b"; ws-curl --json "$(read "$f")"; echo $MISSING',
+            fs,
+            env=env,
+            commands={"ws-curl": send, "read": read},
+        )
+    assert calls == [("a b", ["--json", '{"title":"a \\"quote\\" $X *"}'])]
+    assert failure.value.partial_output == "warning\n"
+    assert env == {"f": "old"}
+
+
+def test_capture_limit(fs):
+    fs.write("/large", b"x" * 1_048_577)
+    with pytest.raises(TerminalError, match="exceeds 1 MiB"):
+        execute("echo $(cat large)", fs)

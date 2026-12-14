@@ -36,6 +36,12 @@ Python's filesystem protocol is synchronous; TypeScript's is async.
   value, as in `for f in *.txt; do echo "$f"; cat "$f" | head -3; done`.
   The binding is local to the loop. Each loop allows up to 10,000 values.
   Put pipes and redirects inside the body. Nested loops are unsupported.
+- **Assignments** like `f=$(ls *.json | head -1)` bind one name for the
+  rest of the script. They restore the previous binding on exit. Use
+  standalone `NAME=value` without pipes or redirects. `PWD` is read-only.
+- **Command substitution** runs one pipeline as a whole argument or
+  assignment value, as in `echo "$(cat "$f")"`. The result is one literal
+  value even without quotes. See the package docs for limits.
 - **Redirects:** `>`, `>>`, `<`, `2>`, `2>>`, `2>&1`, `/dev/null`, and
   literal heredocs (`<<EOF`). Pipes and redirects carry bytes, so binary
   files survive.
@@ -48,8 +54,7 @@ Python's filesystem protocol is synchronous; TypeScript's is async.
   them all. Python also has `jq`.
 - **Your own commands** run beside the builtins, override them by name,
   and compose in pipelines.
-- **Refused, with advice:** `while`, `until`, `case`, functions, assignment,
-  `$(...)` and `$((...))` are parse errors that name the line and column
+- **Refused, with advice:** `while`, `until`, `case`, functions and `$((...))` are parse errors that name the line and column
   and point at `xargs`, `find -exec` or `&&` / `||`. Nothing runs.
 
 ## Filesystems
