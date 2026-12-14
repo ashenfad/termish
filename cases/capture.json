@@ -1,5 +1,11 @@
 [
   {
+    "name": "repeated assignment cannot grow without bound",
+    "script": "x=ab; for i in {1..20}; do x=$x$x; done",
+    "stdout": "",
+    "error": "Assignment exceeds 1 MiB"
+  },
+  {
     "name": "calendar payloads in loop",
     "script": "for d in a b; do f=$(ls $d/*.json | head -1); echo --json \"$(cat \"$f\")\"; done",
     "stdout": "--json {\"a\": \"x y\"}\n--json two\nlines\n",

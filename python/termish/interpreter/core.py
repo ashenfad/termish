@@ -304,6 +304,8 @@ def _execute_script_inner(
                         if isinstance(word, Capture)
                         else _expand_word(word, _variables(env, fs), last_exit_code)
                     )
+                    if len(value.encode("utf-8")) > 1_048_576:
+                        raise TerminalError("Assignment exceeds 1 MiB")
                     if name != loop_name:
                         saved.setdefault(name, env.get(name))
                     env[name] = value
