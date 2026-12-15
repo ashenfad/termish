@@ -1,8 +1,7 @@
 /**
  * `date`, and the strftime it formats with (shared with `stat`).
  *
- * Only the current time: no `-d` (parsing a date) and no setting the
- * clock. Times show in the host's local zone, or UTC with `-u`.
+ * Explicit dates use UTC. The current time uses the local zone unless -u.
  *
  * Mirrors termish-py's `clock.py`, conversion for conversion.
  */
@@ -102,8 +101,10 @@ function offsetText(offset: number, colon: boolean): string {
 }
 
 function dayOfYear(f: Fields): number {
-  const start = Date.UTC(f.year, 0, 1)
-  return Math.round((Date.UTC(f.year, f.month, f.day) - start) / 86_400_000) + 1
+  // Date.UTC maps years 0..99 to 1900..1999. Use the next Gregorian cycle.
+  const year = f.year < 100 ? f.year + 400 : f.year
+  const start = Date.UTC(year, 0, 1)
+  return Math.round((Date.UTC(year, f.month, f.day) - start) / 86_400_000) + 1
 }
 
 /**
@@ -127,7 +128,7 @@ export function strftime(date: Date, format: string, utc: boolean): string {
     }
     switch (code) {
       case 'Y':
-        out += String(f.year)
+        out += pad(f.year, 4)
         break
       case 'y':
         out += pad(f.year % 100)
@@ -190,7 +191,7 @@ export function strftime(date: Date, format: string, utc: boolean): string {
         out += f.zone
         break
       case 'F':
-        out += `${f.year}-${pad(f.month + 1)}-${pad(f.day)}`
+        out += `${pad(f.year, 4)}-${pad(f.month + 1)}-${pad(f.day)}`
         break
       case 'T':
         out += `${pad(f.hour)}:${pad(f.minute)}:${pad(f.second)}`
@@ -217,10 +218,40 @@ export function strftime(date: Date, format: string, utc: boolean): string {
   return out
 }
 
+const ISO_DATE =
+  /^(\d{4})-(\d{2})-(\d{2})(?:[T ]([01]\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?(?:Z|([+-])([01]\d|2[0-3]):?([0-5]\d))?)?$/
+
+/** Parse the same bounded grammar as clock.py, in UTC. */
+function parseDate(value: string, now: Date): Date {
+  const invalid = () => new TerminalError(`date: invalid date '${value}'`)
+  let result: Date
+  const relative = /^([+-]\d+) days?$/.exec(value)
+  if (/^@[+-]?\d+$/.test(value)) {
+    result = new Date(Number(value.slice(1)) * 1000)
+  } else if (relative || value === 'tomorrow' || value === 'yesterday') {
+    const days = relative ? Number(relative[1]) : value === 'tomorrow' ? 1 : -1
+    result = new Date(now.getTime() + days * 86_400_000)
+  } else {
+    const match = ISO_DATE.exec(value)
+    if (!match) throw invalid()
+    const [, year, month, day, hour = '0', minute = '0', second = '0', sign, zh = '0', zm = '0'] =
+      match
+    result = new Date(0)
+    result.setUTCFullYear(Number(year), Number(month) - 1, Number(day))
+    // JS normalizes impossible calendar dates. Reject those before applying the offset.
+    if (year === '0000' || result.toISOString().slice(0, 10) !== value.slice(0, 10)) throw invalid()
+    const offset = (sign === '-' ? -1 : 1) * (Number(zh) * 60 + Number(zm))
+    result.setUTCHours(Number(hour), Number(minute) - offset, Number(second))
+  }
+  const year = result.getUTCFullYear()
+  if (!(year >= 1 && year <= 9999)) throw invalid()
+  return result
+}
+
 /**
- * `date [-u] [-I[PREC] | --iso-8601[=PREC] | -R | +FORMAT]`
+ * `date [-u] [-d STRING | --date=STRING] [-I[PREC] | --iso-8601[=PREC] | -R | +FORMAT]`
  *
- * The current time: by default as `Thu Oct 15 14:23:01 PDT 2026`;
+ * The selected time: by default as `Thu Oct 15 14:23:01 PDT 2026`;
  * `+FORMAT` with strftime conversions; `-I` (`date`, `hours`,
  * `minutes` or `seconds`) as ISO 8601; `-R` as RFC 5322. `-u` shows
  * UTC.
@@ -232,7 +263,9 @@ export const date: CommandHandler = async (ctx) => {
     if (format !== null) throw new TerminalError('date: multiple output formats specified')
     format = f
   }
-  for (const arg of ctx.args) {
+  let value: string | undefined
+  const args = ctx.args.values()
+  for (const arg of args) {
     if (arg === '-u' || arg === '--utc' || arg === '--universal') utc = true
     else if (arg === '-R' || arg === '--rfc-email') setFormat('%a, %d %b %Y %H:%M:%S %z')
     else if (arg.startsWith('-I') || arg === '--iso-8601' || arg.startsWith('--iso-8601=')) {
@@ -245,10 +278,17 @@ export const date: CommandHandler = async (ctx) => {
       }
       setFormat(iso)
     } else if (arg.startsWith('+')) setFormat(arg.slice(1))
-    else if (arg === '-d' || arg.startsWith('--date')) {
-      throw new TerminalError('date: -d/--date is not supported; only the current time is shown')
+    else if (arg.startsWith('-d') || arg === '--date' || arg.startsWith('--date=')) {
+      if (value !== undefined) throw new TerminalError('date: multiple dates specified')
+      if (arg === '-d' || arg === '--date') {
+        value = args.next().value
+        if (value === undefined)
+          throw new TerminalError(`date: option requires an argument: ${arg}`)
+      } else value = arg.slice(arg.startsWith('-d') ? 2 : '--date='.length)
     } else if (arg.startsWith('-')) throw new TerminalError(`date: unknown option: ${arg}`)
     else throw new TerminalError(`date: setting the date is not supported: '${arg}'`)
   }
-  ctx.stdout.write(`${strftime(new Date(), format ?? DEFAULT_DATE_FORMAT, utc)}\n`)
+  const now = new Date()
+  const when = value === undefined ? now : parseDate(value, now)
+  ctx.stdout.write(`${strftime(when, format ?? DEFAULT_DATE_FORMAT, utc || value !== undefined)}\n`)
 }

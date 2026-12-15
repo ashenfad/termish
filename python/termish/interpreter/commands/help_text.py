@@ -71,8 +71,8 @@ HELP: dict[str, HelpEntry] = {
         "cut (-f LIST [-d DELIM] | -c LIST | -b LIST) [--complement] [FILE...]",
     ),
     "date": HelpEntry(
-        "print the current date and time",
-        "date [-u] [+FORMAT | -I[date|hours|minutes|seconds] | -R]",
+        "print the current or specified date and time",
+        "date [-u] [-d STRING | --date=STRING] [+FORMAT | -I[date|hours|minutes|seconds] | -R]",
     ),
     "diff": HelpEntry(
         "compare files line by line",

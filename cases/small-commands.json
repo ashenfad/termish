@@ -464,9 +464,98 @@
     "stdout": "%Q %\n"
   },
   {
-    "name": "date refuses -d",
-    "script": "date -d yesterday",
-    "error": "date: -d/--date is not supported",
+    "name": "date ISO date at midnight UTC",
+    "script": "date -d 2024-02-29 '+%F %T %Z %j'",
+    "stdout": "2024-02-29 00:00:00 UTC 060\n"
+  },
+  {
+    "name": "date offset rolls into previous year",
+    "script": "date --date=2025-01-01T00:30:45+01:00 -Iseconds",
+    "stdout": "2024-12-31T23:30:45+00:00\n"
+  },
+  {
+    "name": "date compact negative offset",
+    "script": "date -u --date '1969-12-31 19:00-0500' +%s",
+    "stdout": "0\n"
+  },
+  {
+    "name": "date UTC timestamp",
+    "script": "date -d1970-01-01T00:00:00Z -R",
+    "stdout": "Thu, 01 Jan 1970 00:00:00 +0000\n"
+  },
+  {
+    "name": "date negative epoch",
+    "script": "date -d @-1 '+%F %T %s'",
+    "stdout": "1969-12-31 23:59:59 -1\n"
+  },
+  {
+    "name": "date early years",
+    "script": "date -d 0004-03-01 \"+%F %j\"",
+    "stdout": "0004-03-01 061\n"
+  },
+  {
+    "name": "date relative days from now",
+    "script": "date +%s > times; date -d yesterday +%s >> times; date -d tomorrow +%s >> times; date -d '+7 days' +%s >> times; date -d '-2 days' +%s >> times; awk 'NR==1 {t=$1} NR>1 {printf \"%.0f\\n\", ($1-t)/86400}' times",
+    "stdout": "-1\n1\n7\n-2\n"
+  },
+  {
+    "name": "date rejects 2023-02-29",
+    "script": "date -d '2023-02-29'",
+    "error": "date: invalid date",
+    "exitCode": 1
+  },
+  {
+    "name": "date rejects 2024-13-01",
+    "script": "date -d '2024-13-01'",
+    "error": "date: invalid date",
+    "exitCode": 1
+  },
+  {
+    "name": "date rejects 2024-01-01T24:00Z",
+    "script": "date -d '2024-01-01T24:00Z'",
+    "error": "date: invalid date",
+    "exitCode": 1
+  },
+  {
+    "name": "date rejects 2024-01-01T00:00+00:60",
+    "script": "date -d '2024-01-01T00:00+00:60'",
+    "error": "date: invalid date",
+    "exitCode": 1
+  },
+  {
+    "name": "date rejects @253402300800",
+    "script": "date -d '@253402300800'",
+    "error": "date: invalid date",
+    "exitCode": 1
+  },
+  {
+    "name": "date rejects next week",
+    "script": "date -d 'next week'",
+    "error": "date: invalid date",
+    "exitCode": 1
+  },
+  {
+    "name": "date rejects +99999999 days",
+    "script": "date -d '+99999999 days'",
+    "error": "date: invalid date",
+    "exitCode": 1
+  },
+  {
+    "name": "date rejects empty input",
+    "script": "date -d ''",
+    "error": "date: invalid date",
+    "exitCode": 1
+  },
+  {
+    "name": "date option requires an argument",
+    "script": "date --date",
+    "error": "date: option requires an argument",
+    "exitCode": 1
+  },
+  {
+    "name": "date multiple dates specified",
+    "script": "date -d yesterday --date=tomorrow",
+    "error": "date: multiple dates specified",
     "exitCode": 1
   },
   {

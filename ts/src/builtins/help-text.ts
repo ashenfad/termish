@@ -53,8 +53,8 @@ export const HELP: Readonly<Record<string, HelpEntry>> = {
     usage: 'cut (-f LIST [-d DELIM] | -c LIST | -b LIST) [--complement] [FILE...]',
   },
   date: {
-    summary: 'print the current date and time',
-    usage: 'date [-u] [+FORMAT | -I[date|hours|minutes|seconds] | -R]',
+    summary: 'print the current or specified date and time',
+    usage: 'date [-u] [-d STRING | --date=STRING] [+FORMAT | -I[date|hours|minutes|seconds] | -R]',
   },
   diff: {
     summary: 'compare files line by line',
