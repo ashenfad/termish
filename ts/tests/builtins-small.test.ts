@@ -5,9 +5,9 @@
  * Mirrors termish-py's test_small_commands.py.
  */
 
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { md5Hex } from '../src/builtins/checksum'
-import { strftime } from '../src/builtins/clock'
+import { DEFAULT_DATE_FORMAT, strftime } from '../src/builtins/clock'
 import { duHuman } from '../src/builtins/fsinfo'
 import { HELP } from '../src/builtins/help-text'
 import { BUILTINS } from '../src/builtins/index'
@@ -147,4 +147,25 @@ describe('type', () => {
     const out = await execute('type echo nope; echo rc=$?', new MemoryFS())
     expect(out).toBe('echo is a shell builtin\ntype: nope: not found\nrc=1\n')
   })
+})
+
+it('uses local time for date and shifts exact UTC days with -d', async () => {
+  const at = new Date('2024-03-01T00:01:02Z')
+  vi.useFakeTimers({ toFake: ['Date'] })
+  try {
+    vi.setSystemTime(at)
+    const run = (script: string) => execute(script, new MemoryFS())
+    expect(await run('date')).toBe(`${strftime(at, DEFAULT_DATE_FORMAT, false)}\n`)
+    expect(await run('date -u')).toBe('Fri Mar  1 00:01:02 UTC 2024\n')
+    expect(await run('date -d yesterday -Iseconds')).toBe('2024-02-29T00:01:02+00:00\n')
+    expect(await run('date -d tomorrow -Iseconds')).toBe('2024-03-02T00:01:02+00:00\n')
+    expect(await run("date -d '-2 days' -Iseconds")).toBe('2024-02-28T00:01:02+00:00\n')
+    expect(await run("date -d '+7 days' -Iseconds")).toBe('2024-03-08T00:01:02+00:00\n')
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it('accepts padded epoch seconds', async () => {
+  expect(await execute(`date -d @-${'0'.repeat(5000)}1 +%s`, new MemoryFS())).toBe('-1\n')
 })

@@ -158,18 +158,26 @@ _ISO_DATE = re.compile(
 )
 
 
+def _date_number(value: str) -> int:
+    # Ignore padding like JS Number, and bound conversion even on Python 3.10.
+    digits = value.lstrip("+-").lstrip("0")
+    if len(digits) > 12:  # Even the last supported epoch second has 12 digits.
+        raise ValueError
+    return (-1 if value.startswith("-") else 1) * int(digits or "0")
+
+
 def _parse_date(value: str, now: datetime) -> datetime:
     """Parse the same bounded grammar as clock.ts, in UTC."""
     try:
         if re.fullmatch(r"@[+-]?[0-9]+", value):
             return datetime(1970, 1, 1, tzinfo=timezone.utc) + timedelta(
-                seconds=int(value[1:])
+                seconds=_date_number(value[1:])
             )
         if value in ("yesterday", "tomorrow"):
             return now + timedelta(days=1 if value == "tomorrow" else -1)
         relative = re.fullmatch(r"([+-][0-9]+) days?", value)
         if relative:
-            return now + timedelta(days=int(relative[1]))
+            return now + timedelta(days=_date_number(relative[1]))
         if _ISO_DATE.fullmatch(value):
             # Normalize offsets for Python 3.10's fromisoformat.
             iso = re.sub(r"([+-]\d\d)(\d\d)$", r"\1:\2", value.removesuffix("Z"))
