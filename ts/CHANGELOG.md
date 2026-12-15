@@ -1,5 +1,11 @@
 # @agex-ts/termish
 
+## 0.8.0
+
+Use `date -d` to format timestamps and shift dates. Nested `for` loops share
+a budget of 10,000 iterations per script and support up to 16 levels.
+See the [shared changelog](https://github.com/ashenfad/termish/blob/main/CHANGELOG.md) for details.
+
 ## 0.7.0
 
 Scripts support local assignments and bounded command substitution.

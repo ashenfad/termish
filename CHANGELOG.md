@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-15
+
+### Added
+- Both shells accept `date -d STRING` and `date --date=STRING` for ISO dates and times, Unix seconds and relative day shifts. Parsing and formatting default to UTC with these options.
+- `for` loops can nest up to 16 levels. Each loop reserves its values from a shared budget of 10,000 iterations per script. Inner bindings restore the outer value on exit.
+
 ## [0.7.0] - 2026-12-13
 
 ### Added
