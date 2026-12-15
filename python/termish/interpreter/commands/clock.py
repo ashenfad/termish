@@ -1,7 +1,6 @@
 """``date``, and the strftime it formats with (shared with ``stat``).
 
-Only the current time: no ``-d`` (parsing a date) and no setting the
-clock. Times show in the host's local zone, or UTC with ``-u``.
+Explicit dates use UTC. The current time uses the local zone unless -u.
 
 Mirrors termish-ts's ``clock.ts``, conversion for conversion. The
 conversions are done here rather than by ``time.strftime``, so an
@@ -9,7 +8,7 @@ unknown one stays as written on every platform.
 """
 
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from termish.context import CommandContext, CommandResult
 from termish.errors import TerminalError
@@ -93,7 +92,7 @@ def _convert(dt: datetime, code: str, utc: bool) -> str:
     hour12 = dt.hour % 12 or 12
     match code:
         case "Y":
-            return str(dt.year)
+            return f"{dt.year:04d}"
         case "y":
             return f"{dt.year % 100:02d}"
         case "m":
@@ -135,7 +134,7 @@ def _convert(dt: datetime, code: str, utc: bool) -> str:
         case "Z":
             return _zone_name(dt, utc)
         case "F":
-            return f"{dt.year}-{dt.month:02d}-{dt.day:02d}"
+            return f"{dt.year:04d}-{dt.month:02d}-{dt.day:02d}"
         case "T":
             return f"{dt.hour:02d}:{dt.minute:02d}:{dt.second:02d}"
         case "D":
@@ -152,10 +151,41 @@ def _convert(dt: datetime, code: str, utc: bool) -> str:
             return f"%{code}"
 
 
-def date(ctx: CommandContext) -> CommandResult | None:
-    """``date [-u] [-I[PREC] | --iso-8601[=PREC] | -R | +FORMAT]``
+_ISO_DATE = re.compile(
+    r"\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2})?"
+    r"(?:Z|[+-](?:[01]\d|2[0-3]):?[0-5]\d)?)?",
+    re.ASCII,
+)
 
-    The current time: by default as ``Thu Oct 15 14:23:01 PDT 2026``;
+
+def _parse_date(value: str, now: datetime) -> datetime:
+    """Parse the same bounded grammar as clock.ts, in UTC."""
+    try:
+        if re.fullmatch(r"@[+-]?[0-9]+", value):
+            return datetime(1970, 1, 1, tzinfo=timezone.utc) + timedelta(
+                seconds=int(value[1:])
+            )
+        if value in ("yesterday", "tomorrow"):
+            return now + timedelta(days=1 if value == "tomorrow" else -1)
+        relative = re.fullmatch(r"([+-][0-9]+) days?", value)
+        if relative:
+            return now + timedelta(days=int(relative[1]))
+        if _ISO_DATE.fullmatch(value):
+            # Normalize offsets for Python 3.10's fromisoformat.
+            iso = re.sub(r"([+-]\d\d)(\d\d)$", r"\1:\2", value.removesuffix("Z"))
+            dt = datetime.fromisoformat(iso)
+            if dt.tzinfo is None:
+                return dt.replace(tzinfo=timezone.utc)
+            return dt.astimezone(timezone.utc)
+    except (ValueError, OverflowError):
+        pass
+    raise TerminalError(f"date: invalid date '{value}'")
+
+
+def date(ctx: CommandContext) -> CommandResult | None:
+    """``date [-u] [-d STRING | --date=STRING] [-I[PREC] | --iso-8601[=PREC] | -R | +FORMAT]``
+
+    The selected time: by default as ``Thu Oct 15 14:23:01 PDT 2026``;
     ``+FORMAT`` with strftime conversions; ``-I`` (``date``, ``hours``,
     ``minutes`` or ``seconds``) as ISO 8601; ``-R`` as RFC 5322. ``-u``
     shows UTC.
@@ -169,7 +199,9 @@ def date(ctx: CommandContext) -> CommandResult | None:
             raise TerminalError("date: multiple output formats specified")
         fmt = f
 
-    for arg in ctx.args:
+    value = None
+    args = iter(ctx.args)
+    for arg in args:
         if arg in ("-u", "--utc", "--universal"):
             utc = True
         elif arg in ("-R", "--rfc-email"):
@@ -187,15 +219,23 @@ def date(ctx: CommandContext) -> CommandResult | None:
             set_format(iso)
         elif arg.startswith("+"):
             set_format(arg[1:])
-        elif arg == "-d" or arg.startswith("--date"):
-            raise TerminalError(
-                "date: -d/--date is not supported; only the current time is shown"
-            )
+        elif arg in ("-d", "--date") or arg.startswith(("--date=", "-d")):
+            if value is not None:
+                raise TerminalError("date: multiple dates specified")
+            if arg in ("-d", "--date"):
+                value = next(args, None)
+                if value is None:
+                    raise TerminalError(f"date: option requires an argument: {arg}")
+            else:
+                value = arg[2:] if arg.startswith("-d") else arg[len("--date=") :]
         elif arg.startswith("-"):
             raise TerminalError(f"date: unknown option: {arg}")
         else:
             raise TerminalError(f"date: setting the date is not supported: '{arg}'")
     now = datetime.now(timezone.utc)
+    if value is not None:
+        now = _parse_date(value, now)
+        utc = True
     ctx.stdout.write(
         strftime(now, fmt if fmt is not None else DEFAULT_DATE_FORMAT, utc) + "\n"
     )

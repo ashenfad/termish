@@ -57,6 +57,21 @@ Python's filesystem protocol is synchronous; TypeScript's is async.
 - **Refused, with advice:** `while`, `until`, `case`, functions and `$((...))` are parse errors that name the line and column
   and point at `xargs`, `find -exec` or `&&` / `||`. Nothing runs.
 
+### Formatting dates
+
+Plain `date` prints the local time. Use `-u` for UTC. With `-d STRING` or
+`--date=STRING`, input and output default to UTC. For example,
+`date -d 2025-01-01T00:30:00+01:00 -I` prints `2024-12-31`.
+
+- Use `YYYY-MM-DD` for midnight, or add a space or `T` and `HH:MM[:SS]`.
+  Times accept `Z` or an offset such as `-0500` or `+05:30`.
+- `@-1` means one second before the Unix epoch. Seconds must be integers.
+- `yesterday`, `tomorrow`, `'+7 days'` and `'-1 day'` shift the current
+  time by whole 24-hour periods. Numeric shifts require a sign.
+
+Dates must fall in years 0001 through 9999. Other expressions and
+setting the clock are unsupported.
+
 ## Filesystems
 
 A filesystem is any object with termish's small protocol: reads, writes,
