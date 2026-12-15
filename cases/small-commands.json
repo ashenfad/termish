@@ -499,6 +499,58 @@
     "stdout": "-1\n1\n7\n-2\n"
   },
   {
+    "name": "date epoch limits",
+    "script": "date -d @-62135596800 -Iseconds; date -d @+253402300799 -Iseconds",
+    "stdout": "0001-01-01T00:00:00+00:00\n9999-12-31T23:59:59+00:00\n"
+  },
+  {
+    "name": "date half-hour offset rolls into leap day",
+    "script": "date -d 2024-03-01T05:29+05:30 -Iseconds",
+    "stdout": "2024-02-29T23:59:00+00:00\n"
+  },
+  {
+    "name": "date rejects 0000-12-31",
+    "script": "date -d 0000-12-31",
+    "error": "date: invalid date",
+    "exitCode": 1
+  },
+  {
+    "name": "date rejects 0001-01-01T00:00+00:01",
+    "script": "date -d 0001-01-01T00:00+00:01",
+    "error": "date: invalid date",
+    "exitCode": 1
+  },
+  {
+    "name": "date rejects 9999-12-31T23:59-0001",
+    "script": "date -d 9999-12-31T23:59-0001",
+    "error": "date: invalid date",
+    "exitCode": 1
+  },
+  {
+    "name": "date rejects @-62135596801",
+    "script": "date -d @-62135596801",
+    "error": "date: invalid date",
+    "exitCode": 1
+  },
+  {
+    "name": "date rejects @1.5",
+    "script": "date -d @1.5",
+    "error": "date: invalid date",
+    "exitCode": 1
+  },
+  {
+    "name": "date rejects 2024-01-01T00:00+24:00",
+    "script": "date -d 2024-01-01T00:00+24:00",
+    "error": "date: invalid date",
+    "exitCode": 1
+  },
+  {
+    "name": "date rejects inherited ISO precision",
+    "script": "date -d @0 -Iconstructor",
+    "error": "date: invalid argument 'constructor'",
+    "exitCode": 1
+  },
+  {
     "name": "date rejects 2023-02-29",
     "script": "date -d '2023-02-29'",
     "error": "date: invalid date",

@@ -111,3 +111,26 @@ class TestStrftime:
         noon = datetime(2026, 1, 1, 12, tzinfo=timezone.utc)
         assert strftime(midnight, "%I %p", True) == "12 AM"
         assert strftime(noon, "%I %p", True) == "12 PM"
+
+
+def test_date_clock(monkeypatch):
+    from termish.interpreter.commands import clock
+
+    at = datetime(2024, 3, 1, 0, 1, 2, tzinfo=timezone.utc)
+
+    class FixedClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return at.astimezone(tz)
+
+    monkeypatch.setattr(clock, "datetime", FixedClock)
+    assert run("date") == strftime(at, clock.DEFAULT_DATE_FORMAT, False) + "\n"
+    assert run("date -u") == "Fri Mar  1 00:01:02 UTC 2024\n"
+    assert run("date -d yesterday -Iseconds") == "2024-02-29T00:01:02+00:00\n"
+    assert run("date -d tomorrow -Iseconds") == "2024-03-02T00:01:02+00:00\n"
+    assert run("date -d '-2 days' -Iseconds") == "2024-02-28T00:01:02+00:00\n"
+    assert run("date -d '+7 days' -Iseconds") == "2024-03-08T00:01:02+00:00\n"
+
+
+def test_date_padded_epoch():
+    assert run("date -d @-" + "0" * 5000 + "1 +%s") == "-1\n"

@@ -270,8 +270,9 @@ export const date: CommandHandler = async (ctx) => {
     else if (arg === '-R' || arg === '--rfc-email') setFormat('%a, %d %b %Y %H:%M:%S %z')
     else if (arg.startsWith('-I') || arg === '--iso-8601' || arg.startsWith('--iso-8601=')) {
       const prec = arg.startsWith('-I') ? arg.slice(2) : arg.slice('--iso-8601='.length)
-      const iso = ISO_FORMATS[prec === '' ? 'date' : prec]
-      if (iso === undefined) {
+      const key = prec || 'date'
+      const iso = ISO_FORMATS[key]
+      if (!Object.hasOwn(ISO_FORMATS, key) || iso === undefined) {
         throw new TerminalError(
           `date: invalid argument '${prec}' for --iso-8601 (use date, hours, minutes or seconds)`,
         )
