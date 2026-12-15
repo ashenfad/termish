@@ -131,6 +131,40 @@
     "error": "expected '; done'"
   },
   {
+    "name": "sixteen nested loops run and restore the original binding",
+    "script": "x=root; for x in a; do for x in a; do for x in a; do for x in a; do for x in a; do for x in a; do for x in a; do for x in a; do for x in a; do for x in a; do for x in a; do for x in a; do for x in a; do for x in a; do for x in a; do for x in a; do echo \"$x\"; done; done; done; done; done; done; done; done; done; done; done; done; done; done; done; done; echo \"$x\"",
+    "stdout": "a\nroot\n"
+  },
+  {
+    "name": "repeated inner loops can spend exactly the script budget",
+    "script": "for x in a b; do for y in {1..4999}; do true; done; echo \"$x\"; done",
+    "stdout": "a\nb\n"
+  },
+  {
+    "name": "second inner invocation must reserve its list again",
+    "script": "for x in a b; do echo \"$x\"; for y in {1..5000}; do true; done; echo complete; done",
+    "stdout": "a\ncomplete\nb\n",
+    "error": "more than 10000 iterations"
+  },
+  {
+    "name": "fatal expansion escapes both loops and recovery operators",
+    "script": "for x in a b; do for y in 1 2; do echo \"$x$y\"; echo \"$MISSING\"; done || echo no; done || echo no",
+    "stdout": "a1\n",
+    "error": "unbound variable"
+  },
+  {
+    "name": "reject nested break before executing the script",
+    "script": "echo before; for x in a; do for y in b; do if false; then break; fi; done; done",
+    "stdout": "",
+    "error": "break: not supported"
+  },
+  {
+    "name": "reject nested continue before executing the script",
+    "script": "echo before; for x in a; do for y in b; do if false; then continue; fi; done; done",
+    "stdout": "",
+    "error": "continue: not supported"
+  },
+  {
     "name": "nesting limit applies before execution",
     "script": "echo before; for x in a; do for x in a; do for x in a; do for x in a; do for x in a; do for x in a; do for x in a; do for x in a; do for x in a; do for x in a; do for x in a; do for x in a; do for x in a; do for x in a; do for x in a; do for x in a; do for x in a; do echo no; done; done; done; done; done; done; done; done; done; done; done; done; done; done; done; done; done",
     "stdout": "",
