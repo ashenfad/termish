@@ -152,7 +152,8 @@ def _convert(dt: datetime, code: str, utc: bool) -> str:
 
 
 _ISO_DATE = re.compile(
-    r"\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2})?"
+    # Match the TypeScript clock even on Python versions accepting 24:00.
+    r"\d{4}-\d{2}-\d{2}(?:[T ](?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?"
     r"(?:Z|[+-](?:[01]\d|2[0-3]):?[0-5]\d)?)?",
     re.ASCII,
 )
