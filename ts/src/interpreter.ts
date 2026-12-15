@@ -140,7 +140,8 @@ export async function executeScript(
   let pendingDiagnostic = ''
 
   const saved = new Map<string, PropertyDescriptor | undefined>()
-  let loopName: string | undefined
+  const loopNames: string[] = []
+  let remainingIterations = 10_000
 
   async function run(script: Script): Promise<TerminalError | null> {
     for (let i = 0; i < script.pipelines.length; i++) {
@@ -187,7 +188,6 @@ export async function executeScript(
       try {
         if (loop) {
           values = await expandArgs(loop.words, fs, variables(env, fs), lastExitCode)
-          if (values.length > 10_000) throw new TerminalError('for: more than 10000 iterations')
         } else {
           const state: Run = {
             fs,
@@ -206,7 +206,7 @@ export async function executeScript(
                 : await capture(word, state)
             if (encode(value).byteLength > 1_048_576)
               throw new TerminalError('Assignment exceeds 1 MiB')
-            if (name !== loopName && !saved.has(name))
+            if (!loopNames.includes(name) && !saved.has(name))
               saved.set(name, Object.getOwnPropertyDescriptor(env, name))
             Object.defineProperty(env, name, {
               value,
@@ -234,8 +234,15 @@ export async function executeScript(
         continue
       }
       if (loop && values.length) {
+        // Reserve the whole list before nested loops spend the remainder.
+        if (values.length > remainingIterations) {
+          throw new TerminalError('for: more than 10000 iterations', {
+            partialOutput: cap(decode(concat(transcript))),
+          })
+        }
+        remainingIterations -= values.length
         // Define an own data property even for names such as __proto__.
-        loopName = loop.name
+        loopNames.push(loop.name)
         const previous = Object.getOwnPropertyDescriptor(env, loop.name)
         try {
           for (const value of values) {
@@ -248,7 +255,7 @@ export async function executeScript(
             await run(loop.body)
           }
         } finally {
-          loopName = undefined
+          loopNames.pop()
           if (previous) Object.defineProperty(env, loop.name, previous)
           else delete env[loop.name]
         }

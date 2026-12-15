@@ -256,10 +256,11 @@ def _execute_script_inner(
     pending_diag = ""
 
     saved: dict[str, str | None] = {}
-    loop_name: str | None = None
+    loop_names: list[str] = []
+    remaining_iterations = 10_000
 
     def run(script: Script) -> None:
-        nonlocal loop_name
+        nonlocal remaining_iterations
         nonlocal last_succeeded, last_error, last_exit_code, pending_diag
 
         for i, pipeline in enumerate(script.pipelines):
@@ -306,7 +307,7 @@ def _execute_script_inner(
                     )
                     if len(value.encode("utf-8")) > 1_048_576:
                         raise TerminalError("Assignment exceeds 1 MiB")
-                    if name != loop_name:
+                    if name not in loop_names:
                         saved.setdefault(name, env.get(name))
                     env[name] = value
                 elif loop is None:
@@ -317,8 +318,6 @@ def _execute_script_inner(
                     values = _expand_args(
                         loop.words, fs, _variables(env, fs), last_exit_code
                     )
-                    if len(values) > 10_000:
-                        raise TerminalError("for: more than 10000 iterations")
             except _UnboundVariable:
                 raise
             except TerminalError as e:
@@ -333,14 +332,21 @@ def _execute_script_inner(
                 pending_diag = _diagnostic(last_error)
             else:
                 if loop is not None and values:
-                    loop_name = loop.name
+                    # Reserve the whole list before nested loops spend the remainder.
+                    if len(values) > remaining_iterations:
+                        raise TerminalError(
+                            "for: more than 10000 iterations",
+                            partial_output=_transcript(final_output),
+                        )
+                    remaining_iterations -= len(values)
+                    loop_names.append(loop.name)
                     previous = env.get(loop.name)
                     try:
                         for value in values:
                             env[loop.name] = value
                             run(loop.body)
                     finally:
-                        loop_name = None
+                        loop_names.pop()
                         if previous is None:
                             env.pop(loop.name, None)
                         else:

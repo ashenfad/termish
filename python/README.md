@@ -98,8 +98,12 @@ up to 16 levels. Place pipes and redirects inside the conditional.
 list once, then runs the body for each value. Newlines can replace
 semicolons. An empty list succeeds. Otherwise the last body status wins.
 The loop restores any previous binding of `f`, including on failure.
-Each loop allows up to 10,000 values. Put pipes and redirects inside
-the body. Nested loops, `break`, `continue` and binding `PWD` are unsupported.
+Loops can nest up to 16 levels.
+Each loop reserves its full list from a shared budget of 10,000
+iterations per script. Exceeding the budget stops the script before
+that loop runs. Put pipes and redirects inside the body.
+The loop variable can shadow an outer one. `break`, `continue` and
+binding `PWD` are unsupported.
 
 Use standalone `NAME=value` to bind a variable until the script exits,
 including in subsequent commands and loop iterations. The loop variable

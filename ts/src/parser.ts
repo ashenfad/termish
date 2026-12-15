@@ -746,7 +746,7 @@ function parseTokens(
   at: (token: number) => number,
   found: Diagnostics,
   captures: Map<number, Capture>,
-  inLoop = false,
+  loopDepth = 0,
   startIndex = 0,
   ifDepth = 0,
   inClause = false,
@@ -777,7 +777,7 @@ function parseTokens(
   const checkCommandWord = (word: string, t: number): void => {
     const top = blocks[blocks.length - 1]
     const report = (message: string): void => found.add(at(t), `${word}: ${message}`)
-    if (inLoop && (word === 'break' || word === 'continue')) {
+    if (loopDepth && (word === 'break' || word === 'continue')) {
       report('not supported in for loops')
     } else if (word === 'for') {
       found.fail(at(t), 'for: put pipes inside the loop')
@@ -856,7 +856,7 @@ function parseTokens(
       at,
       found,
       captures,
-      inLoop,
+      loopDepth,
       start,
       ifDepth + 1,
       true,
@@ -881,14 +881,17 @@ function parseTokens(
 
   function compoundContext(): string | null {
     if (inClause || pipelines.at(-1)?.conditional) return 'if'
-    if (inLoop || pipelines.at(-1)?.loop) return 'for'
+    if (loopDepth || pipelines.at(-1)?.loop) return 'for'
     return null
   }
 
   let i = startIndex
   while (i < tokens.length) {
     const token = tokens[i] as string
-    if (inClause && cmdName === null && IF_KEYWORDS.includes(token)) break
+    if (cmdName === null) {
+      if (inClause && IF_KEYWORDS.includes(token)) break
+      if (loopDepth && !inClause && token === 'done') break
+    }
     const here = at(i)
     i++
 
@@ -920,7 +923,7 @@ function parseTokens(
     }
 
     if (token === 'for' && cmdName === null) {
-      if (inLoop) found.fail(here, 'for: nested loops are not supported')
+      if (loopDepth >= 16) found.fail(here, 'for: nesting exceeds 16 levels')
       if (cmdRedirects.length) found.fail(here, 'for: put redirects inside the loop')
       const syntax = "for: expected 'for NAME in WORDS; do COMMANDS; done'"
       if (tokens[i + 1] !== 'in') found.fail(here, syntax)
@@ -940,24 +943,19 @@ function parseTokens(
       while (tokens[i] === '\n') i++
       if (tokens[i] !== 'do') found.fail(here, syntax)
       i++
-      const start = i
-      // Only a bare done after a separator can close the body.
-      while (i < tokens.length) {
-        if (tokens[i] === 'done' && (tokens[i - 1] === ';' || tokens[i - 1] === '\n')) break
-        i++
-      }
-      if (i === tokens.length) found.fail(here, "for: expected '; done' or a newline and 'done'")
-      const [body] = parseTokens(
-        tokens.slice(start, i),
+      const [body, end] = parseTokens(
+        tokens,
         maskMap,
         heredocs,
-        (t) => at(start + t),
+        at,
         found,
         captures,
-        true,
-        0,
+        loopDepth + 1,
+        i,
         ifDepth,
       )
+      i = end
+      if (i === tokens.length) found.fail(here, "for: expected '; done' or a newline and 'done'")
       if (!body.pipelines.length) found.fail(here, syntax)
       i = appendCompound(
         { commands: [], loop: { name, words, body } },

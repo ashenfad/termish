@@ -93,10 +93,48 @@
     "error": "for NAME in WORDS"
   },
   {
-    "name": "reject for x in a; do for y in b; do echo hi; done; done",
-    "script": "echo before; for x in a; do for y in b; do echo hi; done; done",
+    "name": "inner list expands for each outer value",
+    "script": "for x in a b; do\n for y in \"$x done\" \"$x!\"; do echo done \"$y\"; done\n echo \"$x\"\ndone",
+    "stdout": "done a done\ndone a!\na\ndone b done\ndone b!\nb\n"
+  },
+  {
+    "name": "shadowed names restore each enclosing binding",
+    "script": "x=root; for x in outer; do for x in \"$x-inner\"; do for x in deep; do x=changed; echo \"$x\"; done; echo \"$x\"; done; echo \"$x\"; done; echo \"$x\"",
+    "stdout": "changed\nouter-inner\nouter\nroot\n"
+  },
+  {
+    "name": "inner assignment changes the active outer binding only",
+    "script": "for x in a b; do for y in 1; do x=\"$x$y\"; done; echo \"$x\"; done",
+    "stdout": "a1\nb1\n"
+  },
+  {
+    "name": "last inner status controls outer status",
+    "script": "for x in a b; do for y in 1 2; do false; done; done || echo \"$?\"",
+    "stdout": "1\n"
+  },
+  {
+    "name": "nested budget exhaustion stops the script before inner body",
+    "script": "for x in a b; do echo \"$x\"; for y in {1..9999}; do echo no; done || echo no; done; echo no",
+    "stdout": "a\n",
+    "error": "more than 10000 iterations"
+  },
+  {
+    "name": "sequential loops share the script budget",
+    "script": "for x in a; do echo ok; done; for y in {1..10000}; do echo no; done",
+    "stdout": "ok\n",
+    "error": "more than 10000 iterations"
+  },
+  {
+    "name": "missing outer done prevents execution",
+    "script": "echo before; for x in a; do for y in b; do echo hi; done",
     "stdout": "",
-    "error": "nested loops"
+    "error": "expected '; done'"
+  },
+  {
+    "name": "nesting limit applies before execution",
+    "script": "echo before; for x in a; do for x in a; do for x in a; do for x in a; do for x in a; do for x in a; do for x in a; do for x in a; do for x in a; do for x in a; do for x in a; do for x in a; do for x in a; do for x in a; do for x in a; do for x in a; do for x in a; do echo no; done; done; done; done; done; done; done; done; done; done; done; done; done; done; done; done; done",
+    "stdout": "",
+    "error": "for: nesting exceeds 16 levels"
   },
   {
     "name": "reject for x in a; do break; done",
