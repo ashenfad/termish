@@ -109,8 +109,12 @@ a host's own commands included.
   value, as in `for f in *.txt; do echo "$f"; cat "$f" | head -3; done`.
   Newlines can replace semicolons. The last body status wins, with
   success for an empty list. The previous binding is restored on exit.
-  Each loop allows up to 10,000 values. Put pipes and redirects inside
-  the body. Nested loops, `break`, `continue` and binding `PWD` are unsupported.
+  Loops can nest up to 16 levels.
+  Each loop reserves its full list from a shared budget of 10,000
+  iterations per script. Exceeding the budget stops the script before
+  that loop runs. Put pipes and redirects inside the body.
+  The loop variable can shadow an outer one. `break`, `continue` and
+  binding `PWD` are unsupported.
 - **Comments:** an unquoted `#` at the start of a word.
 - **Tests** use `test` and `[` (file, string and integer tests,
   `!`, `-a`, `-o`, parentheses), for branching with `if`, `&&` and `||`.

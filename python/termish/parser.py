@@ -720,7 +720,7 @@ def _parse_tokens(
     found: _Diagnostics,
     captures: dict[int, Capture],
     *,
-    in_loop: bool = False,
+    loop_depth: int = 0,
     start_index: int = 0,
     if_depth: int = 0,
     in_clause: bool = False,
@@ -767,7 +767,7 @@ def _parse_tokens(
         def report(message: str) -> None:
             found.add(at(t), f"{word}: {message}")
 
-        if in_loop and word in ("break", "continue"):
+        if loop_depth and word in ("break", "continue"):
             report("not supported in for loops")
         elif word == "for":
             found.fail(at(t), "for: put pipes inside the loop")
@@ -845,7 +845,7 @@ def _parse_tokens(
             at,
             found,
             captures,
-            in_loop=in_loop,
+            loop_depth=loop_depth,
             start_index=start,
             if_depth=if_depth + 1,
             in_clause=True,
@@ -872,15 +872,18 @@ def _parse_tokens(
     def compound_context() -> str | None:
         if in_clause or (pipelines and pipelines[-1].conditional):
             return "if"
-        if in_loop or (pipelines and pipelines[-1].loop):
+        if loop_depth or (pipelines and pipelines[-1].loop):
             return "for"
         return None
 
     i = start_index
     while i < len(tokens):
         token = tokens[i]
-        if in_clause and cmd_name is None and token in _IF_KEYWORDS:
-            break
+        if cmd_name is None:
+            if in_clause and token in _IF_KEYWORDS:
+                break
+            if loop_depth and not in_clause and token == "done":
+                break
         here = at(i)
         i += 1
 
@@ -912,8 +915,8 @@ def _parse_tokens(
             continue
 
         if token == "for" and cmd_name is None:
-            if in_loop:
-                found.fail(here, "for: nested loops are not supported")
+            if loop_depth >= 16:
+                found.fail(here, "for: nesting exceeds 16 levels")
             if cmd_redirects:
                 found.fail(here, "for: put redirects inside the loop")
             syntax = "for: expected 'for NAME in WORDS; do COMMANDS; done'"
@@ -935,24 +938,19 @@ def _parse_tokens(
             if i >= len(tokens) or tokens[i] != "do":
                 found.fail(here, syntax)
             i += 1
-            start = i
-            # Only a bare done after a separator can close the body.
-            while i < len(tokens):
-                if tokens[i] == "done" and tokens[i - 1] in (";", "\n"):
-                    break
-                i += 1
-            if i == len(tokens):
-                found.fail(here, "for: expected '; done' or a newline and 'done'")
-            body_script, _ = _parse_tokens(
-                tokens[start:i],
+            body_script, i = _parse_tokens(
+                tokens,
                 mask_map,
                 heredocs,
-                lambda t: at(start + t),
+                at,
                 found,
                 captures,
-                in_loop=True,
+                loop_depth=loop_depth + 1,
+                start_index=i,
                 if_depth=if_depth,
             )
+            if i == len(tokens):
+                found.fail(here, "for: expected '; done' or a newline and 'done'")
             if not body_script.pipelines:
                 found.fail(here, syntax)
             i = append_compound(

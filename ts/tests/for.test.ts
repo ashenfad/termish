@@ -27,3 +27,17 @@ it('does not run earlier commands when the loop is malformed', async () => {
   )
   expect(await execute('ls', fs)).toBe('')
 })
+
+it('restores nested bindings and gives the next script a fresh budget', async () => {
+  const fs = new MemoryFS()
+  const env = { x: 'original' }
+  await expect(
+    execute(
+      'for x in a; do for y in b; do x=changed; for z in {1..9999}; do echo no; done; done; done',
+      fs,
+      { env },
+    ),
+  ).rejects.toThrow('more than 10000 iterations')
+  expect(env).toEqual({ x: 'original' })
+  expect(await execute('for x in {1..10000}; do true; done', fs, { env })).toBe('')
+})

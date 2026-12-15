@@ -34,8 +34,10 @@ Python's filesystem protocol is synchronous; TypeScript's is async.
   16 levels and put pipes and redirects inside the conditional.
 - **For loops** expand the list once, then run a command list for each
   value, as in `for f in *.txt; do echo "$f"; cat "$f" | head -3; done`.
-  The binding is local to the loop. Each loop allows up to 10,000 values.
-  Put pipes and redirects inside the body. Nested loops are unsupported.
+  The binding is local to the loop. Loops can nest up to 16 levels.
+  Each loop reserves its full list from a shared budget of 10,000
+  iterations per script. Exceeding the budget stops the script before
+  that loop runs. Put pipes and redirects inside the body.
 - **Assignments** like `f=$(ls *.json | head -1)` bind one name for the
   rest of the script. They restore the previous binding on exit. Use
   standalone `NAME=value` without pipes or redirects. `PWD` is read-only.

@@ -136,9 +136,8 @@
     "error": "nesting exceeds"
   },
   {
-    "name": "reject for x in a; do if true; then for y in b; do echo no; do",
-    "script": "echo before; for x in a; do if true; then for y in b; do echo no; done; fi; done",
-    "stdout": "",
-    "error": "nested loops"
+    "name": "conditional between loops and inside the inner body",
+    "script": "for x in a b; do if [ \"$x\" = b ]; then for y in 1 2; do if [ \"$y\" = 2 ]; then echo \"$x$y\"; fi; done; else echo skip; fi; done",
+    "stdout": "skip\nb2\n"
   }
 ]
