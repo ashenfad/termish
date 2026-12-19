@@ -13,7 +13,8 @@ that stops the script, as under bash's ``set -u``.
 import contextvars
 import io
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 
 from termish.ast import Capture, Pipeline, Script
 from termish.context import CommandContext, CommandResult, PipeStream
@@ -830,3 +831,51 @@ def _write_to_file(path: str, content: bytes, append: bool, fs: FileSystem):
     """Write or append a redirect's bytes."""
     mode = "a" if append else "w"
     fs.write(path, content, mode=mode)
+
+
+@dataclass(frozen=True)
+class ArgvResult:
+    """One command's raw streams and exit status, including partial output."""
+
+    returncode: int
+    stdout: bytes
+    stderr: bytes
+
+
+def run_argv(
+    argv: Sequence[str],
+    fs: FileSystem,
+    *,
+    stdin: bytes = b"",
+    commands: Mapping[str, CommandFunc] | None = None,
+    env: Mapping[str, str] | None = None,
+) -> ArgvResult:
+    """Dispatch one literal argument vector without parsing a script.
+
+    Only the explicitly supplied command table and builtins are visible.
+    Filesystem changes persist. The caller owns working-directory isolation.
+    Unknown commands raise FileNotFoundError. A command's nonzero exit
+    status is data, and output written before a failure is preserved.
+    """
+    if isinstance(argv, str) or not argv or not all(isinstance(a, str) for a in argv):
+        raise TypeError("expected a nonempty sequence of strings")
+    name, *args = argv
+    token = _injected_commands.set(commands or {})
+    try:
+        command = _resolve_command(name)
+        if command is None:
+            raise FileNotFoundError(name)
+        with PipeStream(stdin) as source, PipeStream() as target:
+            ctx = CommandContext(args, source, target, fs, dict(env or {}))
+            try:
+                result = command(ctx) or CommandResult()
+            except TerminalError as exc:
+                return ArgvResult(
+                    exc.exit_code, target.getvalue(), _diagnostic(exc).encode()
+                )
+            err = result_stderr(result)
+            if err and not err.endswith("\n"):
+                err += "\n"
+            return ArgvResult(result.exit_code, target.getvalue(), err.encode())
+    finally:
+        _injected_commands.reset(token)

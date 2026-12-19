@@ -45,6 +45,23 @@ output = execute('jq -r ".name" data.json', fs)
 print(output)  # alice
 ```
 
+## Calling one command from Python
+
+Use `run_argv` when you already have individual arguments and need separate
+output streams. Arguments are literal, including wildcards and dollar signs.
+
+```python
+from termish import MemoryFS, run_argv
+
+reply = run_argv(["grep", "-F", "$HOME"], MemoryFS(), stdin=b"$HOME\nother\n")
+assert (reply.returncode, reply.stdout, reply.stderr) == (0, b"$HOME\n", b"")
+```
+
+Pass `commands=` and `env=` as needed. Each call uses its own command
+table and a copy of the environment. The filesystem, including its working
+directory, is shared with the caller. A missing command raises
+`FileNotFoundError`. A nonzero exit preserves the command's output.
+
 ## Pipeline status
 
 Pass `pipefail=True` to `execute` or `execute_script` to run downstream
