@@ -7,9 +7,12 @@ from .context import CommandContext, CommandResult
 from .errors import CommandFunc, TerminalError
 from .fs import FileInfo, FileMetadata, FileSystem, MemoryFS
 from .interpreter import execute_script
+from .interpreter.core import ArgvResult, run_argv
 from .parser import ParseError, to_script
 
 __all__ = [
+    "ArgvResult",
+    "run_argv",
     "Command",
     "CommandContext",
     "CommandFunc",
