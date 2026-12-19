@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-18
+
+### Added
+- Python callers can run one command with `termish.run_argv` using literal
+  arguments and byte input. The result keeps the exit status, stdout and
+  stderr separate. The TypeScript API is unchanged.
+
 ## [0.8.0] - 2026-12-15
 
 ### Added

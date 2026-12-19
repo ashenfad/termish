@@ -1,5 +1,10 @@
 # @agex-ts/termish
 
+## 0.9.0
+
+The TypeScript API is unchanged. This release keeps package versions in
+sync with the Python release introducing `run_argv`.
+
 ## 0.8.0
 
 Use `date -d` to format timestamps and shift dates. Nested `for` loops share
