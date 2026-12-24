@@ -1,0 +1,349 @@
+[
+  {
+    "name": "diff exits 1, silently, when files differ",
+    "script": "diff a b",
+    "files": {
+      "/w/a": "one\ntwo\n",
+      "/w/b": "one\nTWO\n",
+      "/w/same": "one\ntwo\n"
+    },
+    "cwd": "/w",
+    "stdout": "--- a\n+++ b\n@@ -1,2 +1,2 @@\n one\n-two\n+TWO\n",
+    "exitCode": 1
+  },
+  {
+    "name": "diff exits 0 when files match",
+    "script": "diff a same; echo $?",
+    "files": {
+      "/w/a": "one\ntwo\n",
+      "/w/b": "one\nTWO\n",
+      "/w/same": "one\ntwo\n"
+    },
+    "cwd": "/w",
+    "stdout": "0\n"
+  },
+  {
+    "name": "diff's status for each format",
+    "script": "diff a b >/dev/null; echo $?; diff -q a b >/dev/null; echo $?; diff -u a b >/dev/null; echo $?; diff -U 0 a b >/dev/null; echo $?; diff -c a b >/dev/null; echo $?",
+    "files": {
+      "/w/a": "one\ntwo\n",
+      "/w/b": "one\nTWO\n",
+      "/w/same": "one\ntwo\n"
+    },
+    "cwd": "/w",
+    "stdout": "1\n1\n1\n1\n1\n"
+  },
+  {
+    "name": "diff -q -u -c exit 0 when files match",
+    "script": "diff -q a same && diff -u a same && diff -c a same && echo same",
+    "files": {
+      "/w/a": "one\ntwo\n",
+      "/w/b": "one\nTWO\n",
+      "/w/same": "one\ntwo\n"
+    },
+    "cwd": "/w",
+    "stdout": "same\n"
+  },
+  {
+    "name": "diff -c still writes its output when it exits 1",
+    "script": "diff -c a b; echo $?",
+    "files": {
+      "/w/a": "one\ntwo\n",
+      "/w/b": "one\nTWO\n",
+      "/w/same": "one\ntwo\n"
+    },
+    "cwd": "/w",
+    "stdout": "*** a\n--- b\n***************\n*** 1,2 ****\n  one\n! two\n--- 1,2 ----\n  one\n! TWO\n1\n"
+  },
+  {
+    "name": "diff -q drives && and ||",
+    "script": "diff -q a b >/dev/null && echo same || echo differs; diff -q a same >/dev/null && echo same || echo differs",
+    "files": {
+      "/w/a": "one\ntwo\n",
+      "/w/b": "one\nTWO\n",
+      "/w/same": "one\ntwo\n"
+    },
+    "cwd": "/w",
+    "stdout": "differs\nsame\n"
+  },
+  {
+    "name": "diff drives if",
+    "script": "if diff -q a b; then echo same; else echo differs; fi; if diff -q a same; then echo same; else echo differs; fi",
+    "files": {
+      "/w/a": "one\ntwo\n",
+      "/w/b": "one\nTWO\n",
+      "/w/same": "one\ntwo\n"
+    },
+    "cwd": "/w",
+    "stdout": "Files a and b differ\ndiffers\nsame\n"
+  },
+  {
+    "name": "a difference shows no diagnostic",
+    "script": "diff -q a b; echo next",
+    "files": {
+      "/w/a": "one\ntwo\n",
+      "/w/b": "one\nTWO\n",
+      "/w/same": "one\ntwo\n"
+    },
+    "cwd": "/w",
+    "stdout": "Files a and b differ\nnext\n"
+  },
+  {
+    "name": "a difference has nothing on stderr",
+    "script": "diff -q a b 2>err; cat err; wc -c < err | tr -d ' '",
+    "files": {
+      "/w/a": "one\ntwo\n",
+      "/w/b": "one\nTWO\n",
+      "/w/same": "one\ntwo\n"
+    },
+    "cwd": "/w",
+    "stdout": "Files a and b differ\n0\n"
+  },
+  {
+    "name": "diff's output is redirected when it exits 1",
+    "script": "diff -q a b > out; echo $?; cat out",
+    "files": {
+      "/w/a": "one\ntwo\n",
+      "/w/b": "one\nTWO\n",
+      "/w/same": "one\ntwo\n"
+    },
+    "cwd": "/w",
+    "stdout": "1\nFiles a and b differ\n"
+  },
+  {
+    "name": "diff in a pipeline passes its output on, and the last command decides",
+    "script": "diff a b | grep -c '^[-+][a-zA-Z]'; echo $?",
+    "files": {
+      "/w/a": "one\ntwo\n",
+      "/w/b": "one\nTWO\n",
+      "/w/same": "one\ntwo\n"
+    },
+    "cwd": "/w",
+    "stdout": "2\n0\n"
+  },
+  {
+    "name": "diff in a pipeline decides under pipefail",
+    "script": "diff -q a b | cat",
+    "files": {
+      "/w/a": "one\ntwo\n",
+      "/w/b": "one\nTWO\n",
+      "/w/same": "one\ntwo\n"
+    },
+    "cwd": "/w",
+    "stdout": "Files a and b differ\n",
+    "pipefail": true,
+    "exitCode": 1
+  },
+  {
+    "name": "diff last in a pipeline gives the pipeline's status",
+    "script": "echo x | diff -q a b; echo $?",
+    "files": {
+      "/w/a": "one\ntwo\n",
+      "/w/b": "one\nTWO\n",
+      "/w/same": "one\ntwo\n"
+    },
+    "cwd": "/w",
+    "stdout": "Files a and b differ\n1\n"
+  },
+  {
+    "name": "diff exits 2 for a missing file",
+    "script": "diff a missing",
+    "files": {
+      "/w/a": "one\ntwo\n",
+      "/w/b": "one\nTWO\n",
+      "/w/same": "one\ntwo\n"
+    },
+    "cwd": "/w",
+    "stdout": "",
+    "exitCode": 2,
+    "error": "diff: missing: No such file or directory"
+  },
+  {
+    "name": "a missing file is told from a difference",
+    "script": "diff -q a missing 2>/dev/null; echo $?; diff -q missing a 2>/dev/null; echo $?; diff -r a missing 2>/dev/null; echo $?",
+    "files": {
+      "/w/a": "one\ntwo\n",
+      "/w/b": "one\nTWO\n",
+      "/w/same": "one\ntwo\n"
+    },
+    "cwd": "/w",
+    "stdout": "2\n2\n2\n"
+  },
+  {
+    "name": "diff exits 2 for bad usage",
+    "script": "diff a 2>/dev/null; echo $?; diff --nope a b 2>/dev/null; echo $?",
+    "files": {
+      "/w/a": "one\ntwo\n",
+      "/w/b": "one\nTWO\n",
+      "/w/same": "one\ntwo\n"
+    },
+    "cwd": "/w",
+    "stdout": "2\n2\n"
+  },
+  {
+    "name": "diff -i -w -b -B exit 0 when only what they ignore differs",
+    "script": "diff -i case1 case2; echo $?; diff -w sp1 sp2; echo $?; diff -b amt1 amt2; echo $?; diff -B bl1 bl2; echo $?; diff -q -i case1 case2; echo $?",
+    "files": {
+      "/w/case1": "Hello\n",
+      "/w/case2": "hELLO\n",
+      "/w/sp1": "a b\n",
+      "/w/sp2": "ab\n",
+      "/w/amt1": "a  b \n",
+      "/w/amt2": "a b\n",
+      "/w/bl1": "a\n\n\nb\n",
+      "/w/bl2": "a\nb\n"
+    },
+    "cwd": "/w",
+    "stdout": "0\n0\n0\n0\n0\n"
+  },
+  {
+    "name": "diff -i -w -b -B exit 1 when more than that differs",
+    "script": "for f in -i -w -b -B; do diff -q $f x y; echo $?; done",
+    "files": {
+      "/w/x": "A  b\n\nc\n",
+      "/w/y": "a b\nd\n"
+    },
+    "cwd": "/w",
+    "stdout": "Files x and y differ\n1\nFiles x and y differ\n1\nFiles x and y differ\n1\nFiles x and y differ\n1\n"
+  },
+  {
+    "name": "diff -w and -b ignore CRLF line endings",
+    "script": "diff -w x y; echo $?; diff -b x y; echo $?; diff -q x y; echo $?",
+    "files": {
+      "/w/x": "a\r\nb\r\n",
+      "/w/y": "a\nb\n"
+    },
+    "cwd": "/w",
+    "stdout": "0\n0\nFiles x and y differ\n1\n"
+  },
+  {
+    "name": "diff -b still sees a space where there was none",
+    "script": "diff -q -b x y; echo $?",
+    "files": {
+      "/w/x": "a b\n",
+      "/w/y": "ab\n"
+    },
+    "cwd": "/w",
+    "stdout": "Files x and y differ\n1\n"
+  },
+  {
+    "name": "diff -r exits 0 when trees match",
+    "script": "diff -r l r; echo $?",
+    "files": {
+      "/w/l/x": "1\n",
+      "/w/l/sub/y": "y\n",
+      "/w/r/x": "1\n",
+      "/w/r/sub/y": "y\n"
+    },
+    "cwd": "/w",
+    "stdout": "0\n"
+  },
+  {
+    "name": "diff -r exits 1 when a file differs, whatever follows it",
+    "script": "diff -rq l r; echo $?",
+    "files": {
+      "/w/l/x": "1\n",
+      "/w/l/sub/y": "y\n",
+      "/w/r/x": "1\n",
+      "/w/r/sub/y": "y\n",
+      "/w/l/a": "1\n",
+      "/w/r/a": "2\n"
+    },
+    "cwd": "/w",
+    "stdout": "Files l/a and r/a differ\n1\n"
+  },
+  {
+    "name": "diff -r exits 1 for a file on the left only",
+    "script": "diff -r l r; echo $?",
+    "files": {
+      "/w/l/x": "1\n",
+      "/w/l/sub/y": "y\n",
+      "/w/r/x": "1\n",
+      "/w/r/sub/y": "y\n",
+      "/w/l/a": "1\n"
+    },
+    "cwd": "/w",
+    "stdout": "Only in l: a\n1\n"
+  },
+  {
+    "name": "diff -r exits 1 for a file on the right only",
+    "script": "diff -r l r; echo $?",
+    "files": {
+      "/w/l/x": "1\n",
+      "/w/l/sub/y": "y\n",
+      "/w/r/x": "1\n",
+      "/w/r/sub/y": "y\n",
+      "/w/r/z": "1\n"
+    },
+    "cwd": "/w",
+    "stdout": "Only in r: z\n1\n"
+  },
+  {
+    "name": "diff sees a byte order mark",
+    "script": "diff -q x y; echo $?",
+    "files": {
+      "/w/x": "﻿a\n",
+      "/w/y": "a\n"
+    },
+    "cwd": "/w",
+    "stdout": "Files x and y differ\n1\n"
+  },
+  {
+    "name": "xargs goes on past a difference, and fails at the end",
+    "script": "echo a b same a | xargs -n 1 diff -q same; echo $?",
+    "files": {
+      "/w/a": "one\ntwo\n",
+      "/w/b": "one\nTWO\n",
+      "/w/same": "one\ntwo\n"
+    },
+    "cwd": "/w",
+    "stdout": "Files same and b differ\n1\n"
+  },
+  {
+    "name": "xargs -I compares every pair",
+    "script": "printf 'x\\na\\ny\\n' | xargs -I{} diff -q l/{} r/{}; echo $?",
+    "files": {
+      "/w/l/x": "1\n",
+      "/w/r/x": "2\n",
+      "/w/l/a": "1\n",
+      "/w/r/a": "1\n",
+      "/w/l/y": "1\n",
+      "/w/r/y": "2\n"
+    },
+    "cwd": "/w",
+    "stdout": "Files l/x and r/x differ\nFiles l/y and r/y differ\n1\n"
+  },
+  {
+    "name": "xargs stops at diff's trouble",
+    "script": "echo b nope b | xargs -n 1 diff -q a 2>/dev/null; echo $?",
+    "files": {
+      "/w/a": "one\ntwo\n",
+      "/w/b": "one\nTWO\n",
+      "/w/same": "one\ntwo\n"
+    },
+    "cwd": "/w",
+    "stdout": "Files a and b differ\n2\n"
+  },
+  {
+    "name": "find -exec keeps the output of a diff that exits 1",
+    "script": "find . -name b -exec diff -q a {} \\;; echo $?",
+    "files": {
+      "/w/a": "one\ntwo\n",
+      "/w/b": "one\nTWO\n",
+      "/w/same": "one\ntwo\n"
+    },
+    "cwd": "/w",
+    "stdout": "Files a and ./b differ\n0\n"
+  },
+  {
+    "name": "find -exec diff is a test",
+    "script": "find . -type f ! -exec diff -q a {} \\; -print | sort",
+    "files": {
+      "/w/a": "one\ntwo\n",
+      "/w/b": "one\nTWO\n",
+      "/w/same": "one\ntwo\n"
+    },
+    "cwd": "/w",
+    "stdout": "./b\nFiles a and ./b differ\n"
+  }
+]

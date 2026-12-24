@@ -533,17 +533,11 @@ async function runExec(
   executor: Executor,
   report: ExecReport,
 ): Promise<boolean> {
-  try {
-    const { output, stderr } = await executor(argv, fs)
-    if (stderr) report.stderr.push(stderr)
-    stdout.writeBytes(output)
-    return true
-  } catch (e) {
-    if (!(e instanceof TerminalError)) throw e
-    const said = stderrOf(e)
-    if (said) report.stderr.push(said)
-    return false
-  }
+  const { output, stderr, failure } = await executor(argv, fs)
+  stdout.writeBytes(output)
+  const said = failure === undefined ? stderr : stderrOf(failure)
+  if (said) report.stderr.push(said)
+  return failure === undefined
 }
 
 class ExecPred implements FindPredicate {

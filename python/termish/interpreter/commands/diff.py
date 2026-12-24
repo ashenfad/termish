@@ -1,5 +1,9 @@
 """
 Diff command for the terminal interpreter.
+
+Exits as GNU diff does: 0 when the inputs match, 1 when they differ, 2
+for trouble. A difference is reported on stdout alone, so exit 1 is
+silent, as grep's is when nothing matches.
 """
 
 import difflib
@@ -11,6 +15,9 @@ from termish.errors import TerminalError
 from termish.fs import FileSystem
 
 from ._argparse import CommandArgParser
+from ._fserr import error_text
+
+_SAME, _DIFFERENT, _TROUBLE = 0, 1, 2
 
 
 def _collect_files(fs: FileSystem, root: str) -> set[str]:
@@ -31,28 +38,45 @@ def _diff_pair(
     parsed,
     fs: FileSystem,
     stdout: TextIO,
-) -> None:
-    """Diff two files, writing output to stdout."""
+) -> int:
+    """Diff two files, writing output to stdout; the exit status."""
 
-    def read_file(path: str) -> list[str]:
+    def read_file(path: str) -> bytes:
         try:
-            content_bytes = fs.read(path)
-            content = content_bytes.decode("utf-8", errors="replace")
-            return content.splitlines(keepends=True)
+            return fs.read(path)
         except FileNotFoundError:
             raise TerminalError(f"diff: {path}: No such file or directory")
         except IsADirectoryError:
             raise TerminalError(f"diff: {path}: Is a directory")
+        except Exception as e:
+            raise TerminalError(f"diff: {path}: {error_text(e)}")
 
-    file1_lines = read_file(path1)
-    file2_lines = read_file(path2)
+    file1_bytes = read_file(path1)
+    file2_bytes = read_file(path2)
+    if file1_bytes == file2_bytes:
+        return _SAME
+
+    def to_lines(data: bytes) -> list[str]:
+        return data.decode("utf-8", errors="replace").splitlines(keepends=True)
+
+    file1_lines = to_lines(file1_bytes)
+    file2_lines = to_lines(file2_bytes)
+    if file1_lines == file2_lines:
+        # They differ only in bytes that aren't UTF-8, which decoding made
+        # alike: there are no lines to show. GNU counts differing binary
+        # files as trouble, except under -q.
+        if parsed.brief:
+            stdout.write(f"Files {path1} and {path2} differ\n")
+            return _DIFFERENT
+        stdout.write(f"Binary files {path1} and {path2} differ\n")
+        return _TROUBLE
 
     def preprocess(lines: list[str]) -> list[str]:
         result = lines
         if parsed.ignore_blank_lines:
             result = [line for line in result if line.strip()]
         if parsed.ignore_all_space:
-            result = [line.replace(" ", "").replace("\t", "") for line in result]
+            result = [re.sub(r"[ \t\r\f\v]+", "", line) for line in result]
         elif parsed.ignore_space_change:
             result = [
                 re.sub(r"[ \t]+", " ", line).rstrip() + "\n"
@@ -77,10 +101,12 @@ def _diff_pair(
         cmp1 = file1_lines
         cmp2 = file2_lines
 
+    if cmp1 == cmp2:
+        return _SAME
+
     if parsed.brief:
-        if cmp1 != cmp2:
-            stdout.write(f"Files {path1} and {path2} differ\n")
-        return
+        stdout.write(f"Files {path1} and {path2} differ\n")
+        return _DIFFERENT
 
     n = parsed.unified_context
     if parsed.context:
@@ -114,10 +140,11 @@ def _diff_pair(
 
     for line in diff_lines:
         stdout.write(line)
+    return _DIFFERENT
 
 
-def _diff_recursive(parsed, fs: FileSystem, stdout: TextIO) -> None:
-    """Recursively diff two directories."""
+def _diff_recursive(parsed, fs: FileSystem, stdout: TextIO) -> int:
+    """Recursively diff two directories; the worst exit status of any file."""
     dir1 = parsed.file1.rstrip("/")
     dir2 = parsed.file2.rstrip("/")
 
@@ -125,6 +152,7 @@ def _diff_recursive(parsed, fs: FileSystem, stdout: TextIO) -> None:
     files2 = _collect_files(fs, dir2)
 
     all_files = sorted(files1 | files2)
+    status = _SAME
 
     for rel in all_files:
         path1 = f"{dir1}/{rel}"
@@ -132,15 +160,30 @@ def _diff_recursive(parsed, fs: FileSystem, stdout: TextIO) -> None:
 
         if rel not in files1:
             stdout.write(f"Only in {dir2}: {rel}\n")
+            status = max(status, _DIFFERENT)
         elif rel not in files2:
             stdout.write(f"Only in {dir1}: {rel}\n")
+            status = max(status, _DIFFERENT)
         else:
-            _diff_pair(path1, path2, parsed, fs, stdout)
+            status = max(status, _diff_pair(path1, path2, parsed, fs, stdout))
+    return status
 
 
 def diff(ctx: CommandContext) -> CommandResult | None:
     """Compare files line by line."""
-    args, _stdin, stdout, fs = ctx.args, ctx.stdin, ctx.stdout, ctx.fs
+    try:
+        status = _diff(ctx)
+    except TerminalError as e:
+        # Any failure is trouble: exit 1 would say the files differ.
+        raise TerminalError(e.message, exit_code=_TROUBLE)
+    except Exception as e:
+        raise TerminalError(f"diff: {error_text(e)}", exit_code=_TROUBLE)
+    return None if status == _SAME else CommandResult(exit_code=status, stderr="")
+
+
+def _diff(ctx: CommandContext) -> int:
+    """Run diff; its exit status."""
+    args, stdout, fs = ctx.args, ctx.stdout, ctx.fs
     parser = CommandArgParser(prog="diff", add_help=False)
     parser.add_argument("-u", "--unified", action="store_true")
     parser.add_argument("-U", "--unified-context", type=int, default=3)
@@ -165,7 +208,6 @@ def diff(ctx: CommandContext) -> CommandResult | None:
 
     # Recursive directory diff
     if parsed.recursive and fs.isdir(parsed.file1) and fs.isdir(parsed.file2):
-        _diff_recursive(parsed, fs, stdout)
-        return
+        return _diff_recursive(parsed, fs, stdout)
 
-    _diff_pair(parsed.file1, parsed.file2, parsed, fs, stdout)
+    return _diff_pair(parsed.file1, parsed.file2, parsed, fs, stdout)

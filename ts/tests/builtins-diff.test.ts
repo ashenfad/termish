@@ -6,6 +6,15 @@ import { execute } from '../src/interpreter'
 const enc = new TextEncoder()
 const bytes = (s: string): Uint8Array => enc.encode(s)
 
+/** The output of a diff that finds a difference: exit 1, in silence. */
+async function differing(script: string, fs: MemoryFS): Promise<string> {
+  const e = await execute(script, fs).catch((e: unknown) => e)
+  if (!(e instanceof TerminalError)) throw new Error(`${script} should exit 1`)
+  expect(e.exitCode).toBe(1)
+  expect(e.displayStderr).toBe('')
+  return e.partialOutput
+}
+
 describe('diff — basics', () => {
   it('produces no output when files are identical', async () => {
     const fs = new MemoryFS()
@@ -18,7 +27,7 @@ describe('diff — basics', () => {
     const fs = new MemoryFS()
     await fs.write('/a', bytes('one\ntwo\nthree\n'))
     await fs.write('/b', bytes('one\nTWO\nthree\n'))
-    const out = await execute('diff /a /b', fs)
+    const out = await differing('diff /a /b', fs)
     expect(out.startsWith('--- /a\n+++ /b\n')).toBe(true)
     expect(out.includes('@@')).toBe(true)
     expect(out.includes('-two\n')).toBe(true)
@@ -29,7 +38,7 @@ describe('diff — basics', () => {
     const fs = new MemoryFS()
     await fs.write('/a', bytes('one\ntwo\n'))
     await fs.write('/b', bytes('one\ntwo\nthree\n'))
-    const out = await execute('diff /a /b', fs)
+    const out = await differing('diff /a /b', fs)
     expect(out.includes('+three\n')).toBe(true)
     // No deletion lines (a `-` prefix that isn't the `---` file header).
     const hasDeletion = out
@@ -42,7 +51,7 @@ describe('diff — basics', () => {
     const fs = new MemoryFS()
     await fs.write('/a', bytes('one\ntwo\nthree\n'))
     await fs.write('/b', bytes('one\nthree\n'))
-    const out = await execute('diff /a /b', fs)
+    const out = await differing('diff /a /b', fs)
     expect(out.includes('-two\n')).toBe(true)
     const hasInsertion = out
       .split('\n')
@@ -56,7 +65,7 @@ describe('diff — flags', () => {
     const fs = new MemoryFS()
     await fs.write('/a', bytes('A\n'))
     await fs.write('/b', bytes('B\n'))
-    const out = await execute('diff -q /a /b', fs)
+    const out = await differing('diff -q /a /b', fs)
     expect(out).toBe('Files /a and /b differ\n')
   })
 
@@ -101,7 +110,7 @@ describe('diff — flags', () => {
     const b = ['a', 'b', 'c', 'X', 'e', 'f', 'g'].map((s) => `${s}\n`).join('')
     await fs.write('/a', bytes(a))
     await fs.write('/b', bytes(b))
-    const out = await execute('diff -U 1 /a /b', fs)
+    const out = await differing('diff -U 1 /a /b', fs)
     // With 1 line of context, hunk should include c, -d, +X, e (4 lines total)
     expect(out.includes(' c\n')).toBe(true)
     expect(out.includes('-d\n')).toBe(true)
@@ -114,7 +123,7 @@ describe('diff — flags', () => {
     const fs = new MemoryFS()
     await fs.write('/a', bytes('one\ntwo\nthree\n'))
     await fs.write('/b', bytes('one\nTWO\nthree\n'))
-    const out = await execute('diff -c /a /b', fs)
+    const out = await differing('diff -c /a /b', fs)
     expect(out.startsWith('*** /a\n--- /b\n')).toBe(true)
     expect(out.includes('***************\n')).toBe(true)
   })
@@ -132,13 +141,28 @@ describe('diff — recursive directory diff', () => {
     await fs.write('/a/sub/inside.txt', bytes('inside\n'))
     await fs.write('/b/sub/inside.txt', bytes('inside\n'))
 
-    const out = await execute('diff -r /a /b', fs)
+    const out = await differing('diff -r /a /b', fs)
     expect(out.includes('Only in /a: only-a.txt')).toBe(true)
     expect(out.includes('Only in /b: only-b.txt')).toBe(true)
     expect(out.includes('--- /a/common.txt')).toBe(true)
     expect(out.includes('hello modified')).toBe(true)
     // Identical sub/inside.txt produces no output
     expect(out.includes('sub/inside.txt')).toBe(false)
+  })
+})
+
+describe('diff — bytes that are not UTF-8', () => {
+  it('tells apart files that decode alike', async () => {
+    const fs = new MemoryFS()
+    await fs.write('/a', new Uint8Array([0xff, 0x0a]))
+    await fs.write('/b', new Uint8Array([0xfe, 0x0a]))
+    await fs.write('/c', new Uint8Array([0xff, 0x0a]))
+    expect(await differing('diff -q /a /b', fs)).toBe('Files /a and /b differ\n')
+    await expect(execute('diff /a /b', fs)).rejects.toMatchObject({
+      exitCode: 2,
+      partialOutput: 'Binary files /a and /b differ\n',
+    })
+    expect(await execute('diff /a /c', fs)).toBe('')
   })
 })
 
@@ -150,6 +174,28 @@ describe('diff — errors', () => {
   it('errors when one file is missing', async () => {
     const fs = new MemoryFS()
     await fs.write('/a', bytes(''))
-    await expect(execute('diff /a /missing', fs)).rejects.toBeInstanceOf(TerminalError)
+    await expect(execute('diff /a /missing', fs)).rejects.toMatchObject({ exitCode: 2 })
+  })
+
+  it('exits 2, not 1, for a file it cannot read', async () => {
+    const fs = new MemoryFS()
+    await fs.write('/a', bytes('x\n'))
+    fs.read = async () => {
+      throw new Error('Permission denied')
+    }
+    await expect(execute('diff /a /a', fs)).rejects.toMatchObject({
+      exitCode: 2,
+      message: 'diff: /a: Permission denied',
+    })
+  })
+
+  it('-r exits 2 for directories it cannot list, not 0', async () => {
+    const fs = new MemoryFS()
+    await fs.mkdir('/l')
+    await fs.mkdir('/r')
+    fs.listDetailed = async () => {
+      throw new Error('Permission denied')
+    }
+    await expect(execute('diff -r /l /r', fs)).rejects.toMatchObject({ exitCode: 2 })
   })
 })

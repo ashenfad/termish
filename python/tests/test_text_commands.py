@@ -272,6 +272,15 @@ class TestTee:
 # =============================================================================
 
 
+def _differing(script, fs):
+    """The output of a diff that finds a difference: exit 1, in silence."""
+    with pytest.raises(TerminalError) as exc:
+        execute_script(to_script(script), fs)
+    assert exc.value.exit_code == 1
+    assert exc.value.display_stderr == ""
+    return exc.value.partial_output
+
+
 class TestDiff:
     def test_diff_same_files(self, fs):
         execute_script(to_script("echo 'same' > a.txt"), fs)
@@ -282,14 +291,14 @@ class TestDiff:
     def test_diff_different_files(self, fs):
         execute_script(to_script("echo 'old' > a.txt"), fs)
         execute_script(to_script("echo 'new' > b.txt"), fs)
-        output = execute_script(to_script("diff a.txt b.txt"), fs)
+        output = _differing("diff a.txt b.txt", fs)
         assert "---" in output or "-old" in output
         assert "+++" in output or "+new" in output
 
     def test_diff_brief(self, fs):
         execute_script(to_script("echo 'x' > a.txt"), fs)
         execute_script(to_script("echo 'y' > b.txt"), fs)
-        output = execute_script(to_script("diff -q a.txt b.txt"), fs)
+        output = _differing("diff -q a.txt b.txt", fs)
         assert "differ" in output
 
     def test_diff_brief_same(self, fs):
@@ -301,7 +310,7 @@ class TestDiff:
     def test_diff_unified_format(self, fs):
         execute_script(to_script("echo 'line1\nline2' > a.txt"), fs)
         execute_script(to_script("echo 'line1\nline3' > b.txt"), fs)
-        output = execute_script(to_script("diff -u a.txt b.txt"), fs)
+        output = _differing("diff -u a.txt b.txt", fs)
         assert "---" in output
         assert "+++" in output
         assert "-line2" in output
@@ -312,6 +321,45 @@ class TestDiff:
         with pytest.raises(TerminalError) as exc:
             execute_script(to_script("diff a.txt missing.txt"), fs)
         assert "No such file" in str(exc.value)
+        assert exc.value.exit_code == 2
+
+    def test_diff_bytes_that_are_not_utf8(self, fs):
+        """Both decode to the same replacement character."""
+        fs.write("a.bin", b"\xff\n")
+        fs.write("b.bin", b"\xfe\n")
+        fs.write("c.bin", b"\xff\n")
+        out = _differing("diff -q a.bin b.bin", fs)
+        assert out == "Files a.bin and b.bin differ\n"
+        with pytest.raises(TerminalError) as exc:
+            execute_script(to_script("diff a.bin b.bin"), fs)
+        assert exc.value.partial_output == "Binary files a.bin and b.bin differ\n"
+        assert exc.value.exit_code == 2
+        assert execute_script(to_script("diff a.bin c.bin"), fs) == ""
+
+    def test_diff_unreadable_file_is_trouble(self, fs, monkeypatch):
+        """Exit 1 would say the files differ."""
+        fs.write("a.txt", b"x\n")
+
+        def refuse(path):
+            raise PermissionError(13, "Permission denied")
+
+        monkeypatch.setattr(fs, "read", refuse)
+        with pytest.raises(TerminalError) as exc:
+            execute_script(to_script("diff a.txt a.txt"), fs)
+        assert exc.value.exit_code == 2
+        assert exc.value.message == "diff: a.txt: Permission denied"
+
+    def test_diff_unlistable_directory_is_trouble(self, fs, monkeypatch):
+        fs.makedirs("l")
+        fs.makedirs("r")
+
+        def refuse(path, recursive=False):
+            raise PermissionError(13, "Permission denied")
+
+        monkeypatch.setattr(fs, "list_detailed", refuse)
+        with pytest.raises(TerminalError) as exc:
+            execute_script(to_script("diff -r l r"), fs)
+        assert exc.value.exit_code == 2
 
 
 # =============================================================================

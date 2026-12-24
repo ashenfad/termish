@@ -333,6 +333,15 @@ class TestLsFlags:
 # ---------------------------------------------------------------------------
 
 
+def _differing(script, fs):
+    """The output of a diff that finds a difference: exit 1, in silence."""
+    with pytest.raises(TerminalError) as exc:
+        execute_script(to_script(script), fs)
+    assert exc.value.exit_code == 1
+    assert exc.value.display_stderr == ""
+    return exc.value.partial_output
+
+
 class TestDiffRecursive:
     def test_identical_dirs(self, fs):
         fs.makedirs("/a")
@@ -347,7 +356,7 @@ class TestDiffRecursive:
         fs.makedirs("/b")
         fs.write("/a/f.txt", b"hello\n")
         fs.write("/b/f.txt", b"world\n")
-        out = execute_script(to_script("diff -r /a /b"), fs)
+        out = _differing("diff -r /a /b", fs)
         assert "hello" in out
         assert "world" in out
 
@@ -355,14 +364,14 @@ class TestDiffRecursive:
         fs.makedirs("/a")
         fs.makedirs("/b")
         fs.write("/a/extra.txt", b"data\n")
-        out = execute_script(to_script("diff -r /a /b"), fs)
+        out = _differing("diff -r /a /b", fs)
         assert "Only in /a: extra.txt" in out
 
     def test_only_in_right(self, fs):
         fs.makedirs("/a")
         fs.makedirs("/b")
         fs.write("/b/extra.txt", b"data\n")
-        out = execute_script(to_script("diff -r /a /b"), fs)
+        out = _differing("diff -r /a /b", fs)
         assert "Only in /b: extra.txt" in out
 
     def test_nested_dirs(self, fs):
@@ -370,7 +379,7 @@ class TestDiffRecursive:
         fs.makedirs("/b/sub")
         fs.write("/a/sub/f.txt", b"one\n")
         fs.write("/b/sub/f.txt", b"two\n")
-        out = execute_script(to_script("diff -r /a /b"), fs)
+        out = _differing("diff -r /a /b", fs)
         assert "one" in out
         assert "two" in out
 
@@ -379,7 +388,7 @@ class TestDiffRecursive:
         fs.makedirs("/b")
         fs.write("/a/f.txt", b"hello\n")
         fs.write("/b/f.txt", b"world\n")
-        out = execute_script(to_script("diff -rq /a /b"), fs)
+        out = _differing("diff -rq /a /b", fs)
         assert "differ" in out
         # Brief mode shouldn't show actual content
         assert "hello" not in out
@@ -390,7 +399,7 @@ class TestDiffIgnoreCase:
         fs.write("/a.txt", b"Hello World\n")
         fs.write("/b.txt", b"hello world\n")
         # Without -i, should show differences
-        out_diff = execute_script(to_script("diff a.txt b.txt"), fs)
+        out_diff = _differing("diff a.txt b.txt", fs)
         assert len(out_diff) > 0
         # With -i, should show no differences
         out_same = execute_script(to_script("diff -i a.txt b.txt"), fs)
@@ -399,7 +408,7 @@ class TestDiffIgnoreCase:
     def test_diff_ignore_case_shows_original_lines(self, fs):
         fs.write("/a.txt", b"Hello\nSAME\n")
         fs.write("/b.txt", b"World\nSAME\n")
-        out = execute_script(to_script("diff -i a.txt b.txt"), fs)
+        out = _differing("diff -i a.txt b.txt", fs)
         # Output should contain original-cased lines, not lowercased
         assert "Hello" in out
         assert "World" in out
@@ -410,7 +419,7 @@ class TestDiffIgnoreCase:
         """Lines that differ in case but match after -i should map back correctly."""
         fs.write("/a.txt", b"Alpha\nalpha\nBeta\n")
         fs.write("/b.txt", b"Alpha\nalpha\nGamma\n")
-        out = execute_script(to_script("diff -i a.txt b.txt"), fs)
+        out = _differing("diff -i a.txt b.txt", fs)
         # Should show original-cased lines, not lowercased
         assert "Beta" in out
         assert "Gamma" in out
@@ -426,7 +435,7 @@ class TestDiffContextLines:
         fs.write("/a.txt", lines_a.encode())
         fs.write("/b.txt", lines_b.encode())
         # -U 1 should show only 1 line of context around the change
-        out = execute_script(to_script("diff -U 1 a.txt b.txt"), fs)
+        out = _differing("diff -U 1 a.txt b.txt", fs)
         assert "line4" in out  # 1 line before change
         assert "line6" in out  # 1 line after change
         assert "line3" not in out  # 2 lines before — should be excluded
@@ -436,7 +445,7 @@ class TestDiffContextLines:
         """diff -U 0 shows only changed lines with no context."""
         fs.write("/a.txt", b"same\nold\nsame\n")
         fs.write("/b.txt", b"same\nnew\nsame\n")
-        out = execute_script(to_script("diff -U 0 a.txt b.txt"), fs)
+        out = _differing("diff -U 0 a.txt b.txt", fs)
         assert "old" in out
         assert "new" in out
         # "same" should only appear in header lines, not as context
@@ -454,7 +463,7 @@ class TestDiffContextLines:
         """diff -b should still detect non-whitespace changes."""
         fs.write("/a.txt", b"hello  world\n")
         fs.write("/b.txt", b"hello  earth\n")
-        out = execute_script(to_script("diff -b a.txt b.txt"), fs)
+        out = _differing("diff -b a.txt b.txt", fs)
         assert "world" in out
         assert "earth" in out
 

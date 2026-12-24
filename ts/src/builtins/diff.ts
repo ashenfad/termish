@@ -13,18 +13,28 @@
  *      each non-equal run.
  *   4. Format as unified diff (default) or context diff (`-c`).
  *
+ * Exits as GNU diff does: 0 when the inputs match, 1 when they differ,
+ * 2 for trouble. A difference is reported on stdout alone, so exit 1 is
+ * silent, as grep's is when nothing matches.
+ *
  * For typical file sizes (hundreds of lines) the LCS DP is fine —
  * O(mn) time and space. Switch to Myers' O(ND) if a real consumer
  * starts diffing megabytes.
  */
 
-import type { CommandHandler } from '../context'
+import type { CommandContext, CommandHandler } from '../context'
 import { TerminalError } from '../errors'
 import { describeFsError } from '../fs/errors'
 import type { FileInfo, FileSystem } from '../fs/protocol'
 import { parseArgs } from './_argparse'
 
-const decoder = new TextDecoder('utf-8', { fatal: false })
+// A leading byte order mark is kept: it is a difference like any other.
+const decoder = new TextDecoder('utf-8', { fatal: false, ignoreBOM: true })
+
+const SAME = 0
+const DIFFERENT = 1
+const TROUBLE = 2
+type Status = typeof SAME | typeof DIFFERENT | typeof TROUBLE
 
 interface DiffOptions {
   brief: boolean
@@ -37,6 +47,19 @@ interface DiffOptions {
 }
 
 export const diff: CommandHandler = async (ctx) => {
+  let status: Status
+  try {
+    status = await run(ctx)
+  } catch (e) {
+    // Any failure is trouble: exit 1 would say the files differ.
+    const message = e instanceof TerminalError ? e.message : `diff: ${describeError(e)}`
+    throw new TerminalError(message, { exitCode: TROUBLE })
+  }
+  return status === SAME ? undefined : { exitCode: status, stderr: '' }
+}
+
+/** Run diff; its exit status. */
+async function run(ctx: CommandContext): Promise<Status> {
   const parsed = parseArgs(
     ctx.args,
     {
@@ -76,26 +99,37 @@ export const diff: CommandHandler = async (ctx) => {
     (await ctx.fs.isDir(file1)) &&
     (await ctx.fs.isDir(file2))
   ) {
-    await diffRecursive(file1, file2, opts, ctx.fs, ctx.stdout)
-    return
+    return diffRecursive(file1, file2, opts, ctx.fs, ctx.stdout)
   }
 
-  await diffPair(file1, file2, opts, ctx.fs, ctx.stdout)
+  return diffPair(file1, file2, opts, ctx.fs, ctx.stdout)
 }
 
 // ---------------------------------------------------------------------------
 // Single-file pair
 // ---------------------------------------------------------------------------
 
+/** Diff two files, writing the output; the exit status. */
 async function diffPair(
   path1: string,
   path2: string,
   opts: DiffOptions,
   fs: FileSystem,
   stdout: { write: (s: string) => void },
-): Promise<void> {
-  const file1Lines = await readLines(path1, fs)
-  const file2Lines = await readLines(path2, fs)
+): Promise<Status> {
+  const file1Bytes = await readFile(path1, fs)
+  const file2Bytes = await readFile(path2, fs)
+  if (sameItems(file1Bytes, file2Bytes)) return SAME
+
+  const file1Lines = splitLinesKeepEnds(decoder.decode(file1Bytes))
+  const file2Lines = splitLinesKeepEnds(decoder.decode(file2Bytes))
+  if (sameItems(file1Lines, file2Lines)) {
+    // They differ only in bytes that aren't UTF-8, which decoding made
+    // alike: there are no lines to show. GNU counts differing binary
+    // files as trouble, except under -q.
+    stdout.write(`${opts.brief ? 'Files' : 'Binary files'} ${path1} and ${path2} differ\n`)
+    return opts.brief ? DIFFERENT : TROUBLE
+  }
 
   const needsPreprocess =
     opts.ignoreBlankLines || opts.ignoreAllSpace || opts.ignoreSpaceChange || opts.ignoreCase
@@ -103,16 +137,14 @@ async function diffPair(
   const cmp1 = needsPreprocess ? preprocess(file1Lines, opts) : file1Lines
   const cmp2 = needsPreprocess ? preprocess(file2Lines, opts) : file2Lines
 
+  if (sameItems(cmp1, cmp2)) return SAME
+
   if (opts.brief) {
-    if (!arraysEqual(cmp1, cmp2)) {
-      stdout.write(`Files ${path1} and ${path2} differ\n`)
-    }
-    return
+    stdout.write(`Files ${path1} and ${path2} differ\n`)
+    return DIFFERENT
   }
 
   const ops = computeEditScript(cmp1, cmp2)
-  if (ops.every((op) => op.type === 'equal')) return
-
   const hunks = groupIntoHunks(ops, opts.unifiedContext)
 
   // If preprocess transformed lines, rewrite each diff line back to the
@@ -129,16 +161,15 @@ async function diffPair(
   } else {
     formatUnifiedDiff(hunks, ops, displayCmp1, displayCmp2, path1, path2, stdout)
   }
+  return DIFFERENT
 }
 
-async function readLines(path: string, fs: FileSystem): Promise<string[]> {
-  let bytes: Uint8Array
+async function readFile(path: string, fs: FileSystem): Promise<Uint8Array> {
   try {
-    bytes = await fs.read(path)
+    return await fs.read(path)
   } catch (e) {
     throw new TerminalError(`diff: ${path}: ${describeError(e)}`)
   }
-  return splitLinesKeepEnds(decoder.decode(bytes))
 }
 
 function preprocess(lines: readonly string[], opts: DiffOptions): string[] {
@@ -147,11 +178,11 @@ function preprocess(lines: readonly string[], opts: DiffOptions): string[] {
     out = out.filter((line) => line.trim().length > 0)
   }
   if (opts.ignoreAllSpace) {
-    out = out.map((line) => line.replaceAll(' ', '').replaceAll('\t', ''))
+    out = out.map((line) => line.replace(/[ \t\r\f\v]+/g, ''))
   } else if (opts.ignoreSpaceChange) {
     out = out.map((line) => {
       const hasNl = line.endsWith('\n')
-      const stripped = line.replace(/[ \t]+/g, ' ').replace(/[ \t]+$/, '')
+      const stripped = line.replace(/[ \t]+/g, ' ').trimEnd()
       return hasNl ? `${stripped}\n` : stripped
     })
   }
@@ -165,30 +196,35 @@ function preprocess(lines: readonly string[], opts: DiffOptions): string[] {
 // Recursive directory diff
 // ---------------------------------------------------------------------------
 
+/** Diff two directories; the worst exit status of any file. */
 async function diffRecursive(
   dir1: string,
   dir2: string,
   opts: DiffOptions,
   fs: FileSystem,
   stdout: { write: (s: string) => void },
-): Promise<void> {
+): Promise<Status> {
   const d1 = dir1.replace(/\/$/, '')
   const d2 = dir2.replace(/\/$/, '')
   const files1 = await collectFilesRel(fs, d1)
   const files2 = await collectFilesRel(fs, d2)
 
+  let status: Status = SAME
   const all = new Set<string>([...files1, ...files2])
   for (const rel of [...all].sort()) {
     const p1 = `${d1}/${rel}`
     const p2 = `${d2}/${rel}`
+    let found: Status = DIFFERENT
     if (!files1.has(rel)) {
       stdout.write(`Only in ${d2}: ${rel}\n`)
     } else if (!files2.has(rel)) {
       stdout.write(`Only in ${d1}: ${rel}\n`)
     } else {
-      await diffPair(p1, p2, opts, fs, stdout)
+      found = await diffPair(p1, p2, opts, fs, stdout)
     }
+    if (found > status) status = found
   }
+  return status
 }
 
 async function collectFilesRel(fs: FileSystem, root: string): Promise<Set<string>> {
@@ -196,8 +232,9 @@ async function collectFilesRel(fs: FileSystem, root: string): Promise<Set<string
   let items: FileInfo[]
   try {
     items = await fs.listDetailed(root, { recursive: true })
-  } catch {
-    return result
+  } catch (e) {
+    // Read as empty, a directory that can't be listed could match.
+    throw new TerminalError(`diff: ${root}: ${describeError(e)}`)
   }
   const stripped = root === '/' ? '' : root.replace(/\/$/, '')
   for (const item of items) {
@@ -491,7 +528,7 @@ function ensureNewline(line: string): string {
   return line.endsWith('\n') ? line : `${line}\n`
 }
 
-function arraysEqual(a: readonly string[], b: readonly string[]): boolean {
+function sameItems<T>(a: ArrayLike<T>, b: ArrayLike<T>): boolean {
   if (a.length !== b.length) return false
   for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false
   return true

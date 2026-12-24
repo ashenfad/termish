@@ -11,15 +11,19 @@ import { TerminalError, commandFailure } from '../errors'
 import type { FileSystem } from '../fs/protocol'
 
 export interface Dispatched {
-  /** What the command wrote to stdout, byte for byte. */
+  /** What the command wrote to stdout, byte for byte, whether or not
+   *  it succeeded. */
   readonly output: Uint8Array
   /** Its stderr, when it succeeded with a warning; `''` otherwise. */
   readonly stderr: string
+  /** How it failed: missing (127), exited nonzero, or threw. */
+  readonly failure?: TerminalError
 }
 
 /** Run `argv` (`[name, ...args]`) with empty stdin, through `ctx`'s
- *  registry, environment, signal and output sink. Throws `TerminalError` when the
- *  command is missing (127), fails, or throws. */
+ *  registry, environment, signal and output sink. A failure is returned,
+ *  not thrown, so the caller can pass on what the command wrote before
+ *  it: `diff` exits 1 having printed a difference. */
 export async function dispatchArgv(
   ctx: CommandContext,
   argv: readonly string[],
@@ -28,7 +32,8 @@ export async function dispatchArgv(
   const [name, ...args] = argv as [string, ...string[]]
   const handler = ctx.commands.get(name)
   if (handler === undefined) {
-    throw new TerminalError(`${name}: command not found`, { exitCode: 127 })
+    const failure = new TerminalError(`${name}: command not found`, { exitCode: 127 })
+    return { output: new Uint8Array(), stderr: '', failure }
   }
   const stdout = new ByteStdout()
   let result: CommandResult | undefined
@@ -47,13 +52,16 @@ export async function dispatchArgv(
         agentSink: ctx.agentSink,
       })) ?? undefined
   } catch (e) {
-    if (e instanceof TerminalError) throw e
-    throw new TerminalError(
-      `${name}: execution error: ${e instanceof Error ? e.message : String(e)}`,
-    )
+    const failure =
+      e instanceof TerminalError
+        ? e
+        : new TerminalError(
+            `${name}: execution error: ${e instanceof Error ? e.message : String(e)}`,
+          )
+    return { output: stdout.value(), stderr: '', failure }
   }
   if (result !== undefined && result.exitCode !== 0) {
-    throw commandFailure(name, result)
+    return { output: stdout.value(), stderr: '', failure: commandFailure(name, result) }
   }
   return { output: stdout.value(), stderr: result?.stderr ?? '' }
 }

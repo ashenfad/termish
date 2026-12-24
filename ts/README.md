@@ -125,6 +125,8 @@ a host's own commands included.
 - **GNU regexes:** `grep` and `sed` read POSIX BRE (`\+`, `\{n\}`,
   `\(...\)`, `\|`) unless given `-E`; `grep` exits 1 when nothing
   matches and 2 on an error.
+- **`diff`** exits 0 when its inputs match, 1 when they differ and 2 on
+  an error.
 - **Refused, with advice:** `while`, `until`, `case` (and `;;`),
   function definitions, `$((...))`,
   here-strings (`<<<`), and `&` (a background job, or bash's `&>`) are
