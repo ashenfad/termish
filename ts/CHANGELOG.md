@@ -1,5 +1,20 @@
 # @agex-ts/termish
 
+## 0.10.0
+
+`diff` exits 1 when files differ and 2 on an error, as GNU's does. It
+exited 0 for a difference, so `diff -q a b && echo same` was wrong. A
+script that ends with a `diff` that finds a difference now throws
+`TerminalError`, as one ending in a `grep` with no match does, with the
+diff in its partial output.
+
+`diff` also sees differences in bytes that aren't UTF-8 and in a byte
+order mark, `-w` ignores CRLF line endings, `-b` ignores trailing
+whitespace, and `-r` fails on a directory it can't list.
+
+`xargs` and `find -exec` keep the output of a command that fails, and
+`xargs` goes on past one that fails without a message.
+
 ## 0.9.0
 
 The TypeScript API is unchanged. This release keeps package versions in

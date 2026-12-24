@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-23
+
 ### Changed
 - **`diff` exits as GNU's does, in both shells:** 0 when the inputs match, 1 when they differ, 2 for trouble such as a missing file. It exited 0 for a difference, so `diff -q x y >/dev/null && echo same || echo differs` said `same` of files that differ. Its output is written as before and exit 1 shows no error message, but a script that ends with a `diff` that finds a difference now raises `TerminalError`, as one ending in a `grep` with no match does, with the diff in its partial output.
 
