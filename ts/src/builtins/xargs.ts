@@ -102,14 +102,23 @@ export const xargs: CommandHandler = async (ctx) => {
   // Warnings from commands that succeeded become xargs's own stderr:
   // shown, as they are when the command runs directly, never piped on.
   const warnings: string[] = []
+  // Runs that failed silently (diff finding a difference, grep no
+  // match). As in GNU xargs the runs after them still happen, and xargs
+  // fails at the end, as the first did. A failure with a diagnostic
+  // stops it there.
+  const silentFailures: TerminalError[] = []
   const runOne = async (cmdArgs: readonly string[]): Promise<void> => {
     if (verbose) ctx.stdout.write(`${cmdName} ${cmdArgs.join(' ')}\n`)
     xargsDepth++
     try {
-      const { output, stderr } = await dispatchArgv(ctx, [cmdName, ...cmdArgs])
+      const { output, stderr, failure } = await dispatchArgv(ctx, [cmdName, ...cmdArgs])
       if (stderr) warnings.push(stderr)
       // The output is moved, not read: its bytes pass through.
       ctx.stdout.writeBytes(output)
+      if (failure !== undefined) {
+        if (stderrOf(failure) !== '') throw failure
+        silentFailures.push(failure)
+      }
     } finally {
       xargsDepth--
     }
@@ -133,6 +142,7 @@ export const xargs: CommandHandler = async (ctx) => {
     } else {
       await runOne([...cmdBaseArgs, ...items])
     }
+    if (silentFailures[0] !== undefined) throw silentFailures[0]
   } catch (e) {
     if (!(e instanceof TerminalError) || warnings.length === 0) throw e
     // The warnings of the runs before it are shown too. The message

@@ -108,15 +108,20 @@ def xargs(ctx: CommandContext) -> CommandResult | None:
     # stderr: shown, as it is when the command runs directly, and never
     # fed down the pipe with the output.
     warnings: list[str] = []
+    # The first run to fail silently (diff finding a difference, grep no
+    # match). As in GNU xargs the runs after it still happen, and xargs
+    # fails at the end. A failure with a diagnostic stops it there.
+    silent_failure: TerminalError | None = None
 
     def execute_cmd(cmd_args: list[str]) -> None:
         """Execute command with given args and write output to stdout."""
+        nonlocal silent_failure
         if verbose:
             stdout.write(f"{cmd_name} {' '.join(cmd_args)}\n")
 
         token = _xargs_depth.set(depth + 1)
         try:
-            output, warning = dispatch_argv([cmd_name, *cmd_args], fs, ctx.env)
+            output, warning, failure = dispatch_argv([cmd_name, *cmd_args], fs, ctx.env)
         finally:
             _xargs_depth.reset(token)
         if warning:
@@ -125,6 +130,10 @@ def xargs(ctx: CommandContext) -> CommandResult | None:
         # through so a binary-producing command survives xargs.
         stdout.flush()
         stdout.buffer.write(output)
+        if failure is not None:
+            if stderr_of(failure):
+                raise failure
+            silent_failure = silent_failure or failure
 
     try:
         if replace:
@@ -140,6 +149,8 @@ def xargs(ctx: CommandContext) -> CommandResult | None:
         else:
             # Default: all items as arguments to single command
             execute_cmd(cmd_base_args + items)
+        if silent_failure is not None:
+            raise silent_failure
     except TerminalError as e:
         if not warnings:
             raise

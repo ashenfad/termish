@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **`diff` exits as GNU's does, in both shells:** 0 when the inputs match, 1 when they differ, 2 for trouble such as a missing file. It exited 0 for a difference, so `diff -q x y >/dev/null && echo same || echo differs` said `same` of files that differ. Its output is written as before and exit 1 shows no error message, but a script that ends with a `diff` that finds a difference now raises `TerminalError`, as one ending in a `grep` with no match does, with the diff in its partial output.
+
+### Fixed
+- **`diff` reports files that differ only in bytes that aren't UTF-8.** It took them for the same. TypeScript `diff` now also sees a byte order mark, and `diff -r` fails on a directory it can't list rather than reading it as empty.
+- **`diff -w` ignores CRLF line endings in both shells, and TypeScript `diff -b` ignores trailing whitespace,** as GNU's do.
+- **xargs and `find -exec` keep the output of a command that fails,** and xargs goes on past one that fails without a diagnostic, as `diff` does for a difference and `grep` for no match, then exits with the first such status. Both dropped the output, and xargs stopped there. A failure with a diagnostic still stops it.
+
 ## [0.9.0] - 2026-12-18
 
 ### Added

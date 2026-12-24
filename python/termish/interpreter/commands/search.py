@@ -978,14 +978,15 @@ def find(ctx: CommandContext) -> CommandResult | None:
         """Dispatch an already-tokenized command without shell reparsing.
 
         Returns the sub-command's stdout as bytes, so a binary payload
-        survives the trip through find unchanged.
+        survives the trip through find unchanged. A command that fails has
+        its stdout written here, then its failure raised.
         """
-        try:
-            output, warning = dispatch_argv(argv, executor_fs, ctx.env)
-        except TerminalError as e:
-            if text := stderr_of(e):
+        output, warning, failure = dispatch_argv(argv, executor_fs, ctx.env)
+        if failure is not None:
+            _emit_bytes(stdout, output)
+            if text := stderr_of(failure):
                 exec_stderr.append(text)
-            raise
+            raise failure
         if warning:
             exec_stderr.append(warning)
         return output
