@@ -30,6 +30,7 @@ import { parseArgs } from './_argparse'
 
 // A leading byte order mark is kept: it is a difference like any other.
 const decoder = new TextDecoder('utf-8', { fatal: false, ignoreBOM: true })
+const strictDecoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
 
 const SAME = 0
 const DIFFERENT = 1
@@ -121,15 +122,8 @@ async function diffPair(
   const file2Bytes = await readFile(path2, fs)
   if (sameItems(file1Bytes, file2Bytes)) return SAME
 
-  const file1Lines = splitLinesKeepEnds(decoder.decode(file1Bytes))
-  const file2Lines = splitLinesKeepEnds(decoder.decode(file2Bytes))
-  if (sameItems(file1Lines, file2Lines)) {
-    // They differ only in bytes that aren't UTF-8, which decoding made
-    // alike: there are no lines to show. GNU counts differing binary
-    // files as trouble, except under -q.
-    stdout.write(`${opts.brief ? 'Files' : 'Binary files'} ${path1} and ${path2} differ\n`)
-    return opts.brief ? DIFFERENT : TROUBLE
-  }
+  const file1Lines = splitLinesKeepEnds(decodeDistinct(file1Bytes))
+  const file2Lines = splitLinesKeepEnds(decodeDistinct(file2Bytes))
 
   const needsPreprocess =
     opts.ignoreBlankLines || opts.ignoreAllSpace || opts.ignoreSpaceChange || opts.ignoreCase
@@ -147,14 +141,11 @@ async function diffPair(
   const ops = computeEditScript(cmp1, cmp2)
   const hunks = groupIntoHunks(ops, opts.unifiedContext)
 
-  // If preprocess transformed lines, rewrite each diff line back to the
-  // original (preserving the prefix). Match Python's `cmp_map` trick.
-  let displayCmp1 = cmp1
-  let displayCmp2 = cmp2
-  if (needsPreprocess) {
-    displayCmp1 = file1Lines
-    displayCmp2 = file2Lines
-  }
+  // What is shown is the files' own lines, not what they were compared
+  // as: preprocessing and the bytes kept distinct are undone. Those bytes
+  // never hold a line end, so both decodings split into the same lines.
+  const displayCmp1 = splitLinesKeepEnds(decoder.decode(file1Bytes))
+  const displayCmp2 = splitLinesKeepEnds(decoder.decode(file2Bytes))
 
   if (opts.context) {
     formatContextDiff(hunks, ops, displayCmp1, displayCmp2, path1, path2, stdout)
@@ -499,6 +490,52 @@ function contextRange(start: number, count: number): string {
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
+
+/** Decode UTF-8 with each byte that isn't part of a valid sequence as a
+ *  lone surrogate of its own (0xDC00 + the byte), as Python's
+ *  `surrogateescape` does. U+FFFD would make all such bytes alike, and
+ *  files that differ in them the same. For comparing, never for output. */
+function decodeDistinct(bytes: Uint8Array): string {
+  try {
+    return strictDecoder.decode(bytes)
+  } catch {
+    // Not all UTF-8: pick out the bytes that aren't.
+  }
+  const parts: string[] = []
+  let validFrom = 0
+  let i = 0
+  while (i < bytes.length) {
+    const length = sequenceLength(bytes, i)
+    if (length > 0) {
+      i += length
+      continue
+    }
+    if (i > validFrom) parts.push(strictDecoder.decode(bytes.subarray(validFrom, i)))
+    parts.push(String.fromCharCode(0xdc00 + (bytes[i] as number)))
+    i++
+    validFrom = i
+  }
+  parts.push(strictDecoder.decode(bytes.subarray(validFrom)))
+  return parts.join('')
+}
+
+/** The length of the valid UTF-8 sequence at `at`, or 0 for none. */
+function sequenceLength(bytes: Uint8Array, at: number): number {
+  const lead = bytes[at] as number
+  if (lead < 0x80) return 1
+  const length = lead < 0xc2 ? 0 : lead < 0xe0 ? 2 : lead < 0xf0 ? 3 : lead < 0xf5 ? 4 : 0
+  if (length === 0 || at + length > bytes.length) return 0
+  // The second byte's range is narrower after some leads: no overlong
+  // forms, no surrogates, nothing past U+10FFFF.
+  const second = bytes[at + 1] as number
+  const low = lead === 0xe0 ? 0xa0 : lead === 0xf0 ? 0x90 : 0x80
+  const high = lead === 0xed ? 0x9f : lead === 0xf4 ? 0x8f : 0xbf
+  if (second < low || second > high) return 0
+  for (let k = 2; k < length; k++) {
+    if (((bytes[at + k] as number) & 0xc0) !== 0x80) return 0
+  }
+  return length
+}
 
 function splitLinesKeepEnds(text: string): string[] {
   if (text.length === 0) return []

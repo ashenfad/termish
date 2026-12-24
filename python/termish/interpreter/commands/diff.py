@@ -19,6 +19,22 @@ from ._fserr import error_text
 
 _SAME, _DIFFERENT, _TROUBLE = 0, 1, 2
 
+# What ``surrogateescape`` decodes a byte that isn't UTF-8 to.
+_ESCAPED_BYTE = re.compile("[\udc80-\udcff]")
+
+
+def _lines(data: bytes) -> list[str]:
+    """A file's lines, as they are compared: each byte that isn't UTF-8 is
+    kept apart from every other, where U+FFFD would make them all alike."""
+    return data.decode("utf-8", errors="surrogateescape").splitlines(keepends=True)
+
+
+def _shown(line: str) -> str:
+    """A compared line as valid text, with U+FFFD for what isn't UTF-8."""
+    if not _ESCAPED_BYTE.search(line):
+        return line
+    return line.encode("utf-8", "surrogateescape").decode("utf-8", "replace")
+
 
 def _collect_files(fs: FileSystem, root: str) -> set[str]:
     """Collect all file paths under root as relative paths."""
@@ -56,20 +72,8 @@ def _diff_pair(
     if file1_bytes == file2_bytes:
         return _SAME
 
-    def to_lines(data: bytes) -> list[str]:
-        return data.decode("utf-8", errors="replace").splitlines(keepends=True)
-
-    file1_lines = to_lines(file1_bytes)
-    file2_lines = to_lines(file2_bytes)
-    if file1_lines == file2_lines:
-        # They differ only in bytes that aren't UTF-8, which decoding made
-        # alike: there are no lines to show. GNU counts differing binary
-        # files as trouble, except under -q.
-        if parsed.brief:
-            stdout.write(f"Files {path1} and {path2} differ\n")
-            return _DIFFERENT
-        stdout.write(f"Binary files {path1} and {path2} differ\n")
-        return _TROUBLE
+    file1_lines = _lines(file1_bytes)
+    file2_lines = _lines(file2_bytes)
 
     def preprocess(lines: list[str]) -> list[str]:
         result = lines
@@ -139,7 +143,7 @@ def _diff_pair(
             diff_lines[i] = prefix + original
 
     for line in diff_lines:
-        stdout.write(line)
+        stdout.write(_shown(line))
     return _DIFFERENT
 
 

@@ -152,17 +152,34 @@ describe('diff — recursive directory diff', () => {
 })
 
 describe('diff — bytes that are not UTF-8', () => {
-  it('tells apart files that decode alike', async () => {
+  it('tells apart files that are shown alike', async () => {
     const fs = new MemoryFS()
     await fs.write('/a', new Uint8Array([0xff, 0x0a]))
     await fs.write('/b', new Uint8Array([0xfe, 0x0a]))
     await fs.write('/c', new Uint8Array([0xff, 0x0a]))
     expect(await differing('diff -q /a /b', fs)).toBe('Files /a and /b differ\n')
-    await expect(execute('diff /a /b', fs)).rejects.toMatchObject({
-      exitCode: 2,
-      partialOutput: 'Binary files /a and /b differ\n',
-    })
+    const shown = await differing('diff /a /b', fs)
+    expect(shown.endsWith('@@ -1 +1 @@\n-\ufffd\n+\ufffd\n')).toBe(true)
     expect(await execute('diff /a /c', fs)).toBe('')
+  })
+
+  // Truncated, overlong, a surrogate, past U+10FFFF, stray continuation:
+  // each beside valid text of every length, which -i still folds.
+  it.each([
+    ['truncated', [0xe2, 0x82], [0xe2, 0x83]],
+    ['overlong', [0xe0, 0x80, 0x80], [0xe0, 0x80, 0x81]],
+    ['surrogate', [0xed, 0xa0, 0x80], [0xed, 0xa0, 0x81]],
+    ['too large', [0xf4, 0x90, 0x80, 0x80], [0xf4, 0x90, 0x80, 0x81]],
+    ['continuation', [0x80], [0x81]],
+  ])('keeps %s bytes distinct under -i', async (_, one, other) => {
+    const fs = new MemoryFS()
+    const line = (text: string, raw: number[]) =>
+      new Uint8Array([...bytes(text), ...raw, ...bytes(`${text}\n`)])
+    await fs.write('/a', line('Aé€😀', one))
+    await fs.write('/b', line('aÉ€😀', other))
+    await fs.write('/c', line('aÉ€😀', one))
+    expect(await differing('diff -qi /a /b', fs)).toBe('Files /a and /b differ\n')
+    expect(await execute('diff -i /a /c', fs)).toBe('')
   })
 })
 

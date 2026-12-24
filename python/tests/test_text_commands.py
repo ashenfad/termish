@@ -324,16 +324,14 @@ class TestDiff:
         assert exc.value.exit_code == 2
 
     def test_diff_bytes_that_are_not_utf8(self, fs):
-        """Both decode to the same replacement character."""
+        """Both are shown as U+FFFD, and are still told apart."""
         fs.write("a.bin", b"\xff\n")
         fs.write("b.bin", b"\xfe\n")
         fs.write("c.bin", b"\xff\n")
         out = _differing("diff -q a.bin b.bin", fs)
         assert out == "Files a.bin and b.bin differ\n"
-        with pytest.raises(TerminalError) as exc:
-            execute_script(to_script("diff a.bin b.bin"), fs)
-        assert exc.value.partial_output == "Binary files a.bin and b.bin differ\n"
-        assert exc.value.exit_code == 2
+        out = _differing("diff a.bin b.bin", fs)
+        assert out.endswith("@@ -1 +1 @@\n-\ufffd\n+\ufffd\n")
         assert execute_script(to_script("diff a.bin c.bin"), fs) == ""
 
     def test_diff_unreadable_file_is_trouble(self, fs, monkeypatch):

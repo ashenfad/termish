@@ -279,6 +279,42 @@
     "stdout": "Only in r: z\n1\n"
   },
   {
+    "name": "diff exits 1 when only bytes that aren't UTF-8 differ",
+    "script": "printf 'aé' | head -c 2 > x; echo >> x; printf 'aĀ' | head -c 2 > y; echo >> y; diff x y; echo $?; diff -q x y; echo $?; cp x z; diff x z; echo $?",
+    "cwd": "/w",
+    "stdout": "--- x\n+++ y\n@@ -1 +1 @@\n-a�\n+a�\n1\nFiles x and y differ\n1\n0\n"
+  },
+  {
+    "name": "diff -i sees bytes that aren't UTF-8 differ",
+    "script": "printf 'Aé' | head -c 2 > x; echo >> x; printf 'aĀ' | head -c 2 > y; echo >> y; diff -qi x y; echo $?; diff -i x y; echo $?",
+    "cwd": "/w",
+    "stdout": "Files x and y differ\n1\n--- x\n+++ y\n@@ -1 +1 @@\n-A�\n+a�\n1\n"
+  },
+  {
+    "name": "diff -w sees bytes that aren't UTF-8 differ",
+    "script": "printf 'a bé' | head -c 4 > x; echo >> x; printf 'abĀ' | head -c 3 > y; echo >> y; diff -qw x y; echo $?",
+    "cwd": "/w",
+    "stdout": "Files x and y differ\n1\n"
+  },
+  {
+    "name": "diff -b sees bytes that aren't UTF-8 differ",
+    "script": "printf 'a  bé' | head -c 5 > x; echo >> x; printf 'a bĀ' | head -c 4 > y; echo >> y; diff -qb x y; echo $?",
+    "cwd": "/w",
+    "stdout": "Files x and y differ\n1\n"
+  },
+  {
+    "name": "diff -B sees bytes that aren't UTF-8 differ",
+    "script": "printf '\\né' | head -c 2 > x; echo >> x; printf 'Ā' | head -c 1 > y; echo >> y; diff -qB x y; echo $?",
+    "cwd": "/w",
+    "stdout": "Files x and y differ\n1\n"
+  },
+  {
+    "name": "diff -i still ignores case beside the same bytes that aren't UTF-8",
+    "script": "printf 'Aé' | head -c 2 > x; printf 'aé' | head -c 2 > y; diff -i x y; echo $?",
+    "cwd": "/w",
+    "stdout": "0\n"
+  },
+  {
     "name": "diff sees a byte order mark",
     "script": "diff -q x y; echo $?",
     "files": {
