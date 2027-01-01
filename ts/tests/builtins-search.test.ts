@@ -384,6 +384,16 @@ describe('grep -r — batched reads', () => {
     expect(fs.reads).toBe(0)
   })
 
+  it('filters out all excluded directories before reading files', async () => {
+    const fs = new Counting()
+    await tree(fs, 10)
+    expect(await execute('grep -rl --exclude-dir=d0 --exclude-dir=d1 needle /t', fs)).toBe(
+      '/t/d7/f7.txt\n',
+    )
+    expect(fs.batches).toEqual([8])
+    expect(fs.reads).toBe(0)
+  })
+
   it('reads file by file when a batch is keyed otherwise', async () => {
     const fs = new Counting()
     await tree(fs, 12)

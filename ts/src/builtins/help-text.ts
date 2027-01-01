@@ -77,6 +77,8 @@ export const HELP: Readonly<Record<string, HelpEntry>> = {
     summary: 'search for a pattern in lines',
     usage:
       'grep [-i] [-n] [-r] [-l | -L | -c | -o | -q] [-v] [-w] [-E | -F] [-A N] [-B N] [-C N] [-m N] [-e PATTERN]... PATTERN [FILE...]',
+    notes:
+      'Repeat --include GLOB to accept any matching filename. Any --exclude GLOB or --exclude-dir GLOB match wins.',
   },
   gunzip: { summary: 'decompress .gz files', usage: 'gunzip [-k] [-f] [-c] FILE...' },
   gzcat: { summary: 'print .gz files decompressed (same as zcat)', usage: 'gzcat FILE...' },

@@ -19,7 +19,7 @@ import type { CommandContext, CommandHandler, CommandResult, Stdout } from '../c
 import { TerminalError } from '../errors'
 import { describeFsError } from '../fs/errors'
 import type { FileInfo, FileSystem } from '../fs/protocol'
-import { globMatch } from '../glob'
+import { compileGlob, globMatch } from '../glob'
 import { parseArgs } from './_argparse'
 import { type Dispatched, dispatchArgv, stderrOf } from './_dispatch'
 import { posixToJs } from './_regex'
@@ -68,9 +68,9 @@ export const grep: CommandHandler = async (ctx) => {
         only: { aliases: ['-o', '--only-matching'] },
         quiet: { aliases: ['-q', '--quiet', '--silent'] },
         maxCount: { aliases: ['-m', '--max-count'], takesValue: true },
-        include: { aliases: ['--include'], takesValue: true },
-        exclude: { aliases: ['--exclude'], takesValue: true },
-        excludeDir: { aliases: ['--exclude-dir'], takesValue: true },
+        include: { aliases: ['--include'], multi: true },
+        exclude: { aliases: ['--exclude'], multi: true },
+        excludeDir: { aliases: ['--exclude-dir'], multi: true },
         withFilename: { aliases: ['-H', '--with-filename'] },
         noFilename: { aliases: ['-h', '--no-filename'] },
         // -e PATTERN can repeat
@@ -257,20 +257,19 @@ export const grep: CommandHandler = async (ctx) => {
     }
   }
 
-  // Filter by --include / --exclude / --exclude-dir.
-  if (typeof parsed.flags.include === 'string') {
-    const pat = parsed.flags.include
-    filesToSearch = filesToSearch.filter((f) => globMatch(pat, basename(f)))
-  }
-  if (typeof parsed.flags.exclude === 'string') {
-    const pat = parsed.flags.exclude
-    filesToSearch = filesToSearch.filter((f) => !globMatch(pat, basename(f)))
-  }
-  if (typeof parsed.flags.excludeDir === 'string') {
-    const pat = parsed.flags.excludeDir
-    filesToSearch = filesToSearch.filter((f) => {
-      const parts = f.split('/').slice(0, -1)
-      return !parts.some((p) => globMatch(pat, p))
+  // Keep a file if it matches any requested include and no exclusion.
+  // Filter before readMany, compiling each glob once for the whole tree.
+  const include = (parsed.flags.include as string[]).map((pat) => compileGlob(pat))
+  const exclude = (parsed.flags.exclude as string[]).map((pat) => compileGlob(pat))
+  const excludeDir = (parsed.flags.excludeDir as string[]).map((pat) => compileGlob(pat))
+  if (include.length || exclude.length || excludeDir.length) {
+    filesToSearch = filesToSearch.filter((file) => {
+      const name = basename(file)
+      if (include.length && !include.some((pat) => pat.test(name))) return false
+      if (exclude.some((pat) => pat.test(name))) return false
+      if (!excludeDir.length) return true
+      const dirs = file.split('/').slice(0, -1)
+      return !dirs.some((dir) => excludeDir.some((pat) => pat.test(dir)))
     })
   }
 

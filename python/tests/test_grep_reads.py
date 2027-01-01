@@ -91,7 +91,9 @@ class TestBatched:
     def test_filters_run_before_the_read(self):
         fs = CountingFS()
         fs.seed(TREE)
-        run(fs, "grep -r --include='*.py' --exclude-dir=sub def src")
+        run(
+            fs, "grep -r --include='*.py' --exclude-dir=sub --exclude-dir=other def src"
+        )
         assert fs.batches == [["src/a.py", "src/b.py"]]
 
     def test_missing_operand_still_reports_after_earlier_output(self):
