@@ -1,5 +1,11 @@
 # @agex-ts/termish
 
+## 0.10.1
+
+`grep` now honors every `--include`, `--exclude` and `--exclude-dir`
+pattern. Previously only the last of each was used. A file can match
+any include, and exclusions still take precedence.
+
 ## 0.10.0
 
 `diff` exits 1 when files differ and 2 on an error, as GNU's does. It

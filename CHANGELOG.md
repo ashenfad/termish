@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.1] - 2027-01-01
+
 ### Fixed
 - Both shells now honor every `grep --include`, `--exclude` and `--exclude-dir` pattern. Previously only the last of each was used. For example, `grep -r TODO src --include='*.js' --include='*.ts'` searches both JavaScript and TypeScript files. Exclusions still take precedence.
 
