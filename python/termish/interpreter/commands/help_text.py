@@ -105,6 +105,7 @@ HELP: dict[str, HelpEntry] = {
     "grep": HelpEntry(
         "search for a pattern in lines",
         "grep [-i] [-n] [-r] [-l | -L | -c | -o | -q] [-v] [-w] [-E | -F] [-A N] [-B N] [-C N] [-m N] [-e PATTERN]... PATTERN [FILE...]",
+        "Repeat --include GLOB to accept any matching filename. Any --exclude GLOB or --exclude-dir GLOB match wins.",
     ),
     "gunzip": HelpEntry(
         "decompress .gz files",

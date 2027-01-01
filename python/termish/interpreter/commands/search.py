@@ -124,9 +124,9 @@ def grep(ctx: CommandContext) -> CommandResult | None:
     parser.add_argument("-o", "--only-matching", action="store_true")
     parser.add_argument("-q", "--quiet", "--silent", action="store_true")
     parser.add_argument("-m", "--max-count", type=int, default=0)
-    parser.add_argument("--include", type=str, default=None)
-    parser.add_argument("--exclude", type=str, default=None)
-    parser.add_argument("--exclude-dir", type=str, default=None)
+    parser.add_argument("--include", action="append", default=[])
+    parser.add_argument("--exclude", action="append", default=[])
+    parser.add_argument("--exclude-dir", action="append", default=[])
     parser.add_argument("-H", "--with-filename", action="store_true")
     parser.add_argument("-h", "--no-filename", action="store_true", dest="no_filename")
     parser.add_argument("-e", action="append", dest="patterns")
@@ -340,27 +340,23 @@ def grep(ctx: CommandContext) -> CommandResult | None:
             else:
                 files_to_search.append((path, False))
 
-    # Apply --include/--exclude/--exclude-dir filters
-    if parsed.include:
-        files_to_search = [
-            (f, from_listing)
-            for f, from_listing in files_to_search
-            if fnmatch.fnmatch(f.split("/")[-1], parsed.include)
-        ]
-    if parsed.exclude:
-        files_to_search = [
-            (f, from_listing)
-            for f, from_listing in files_to_search
-            if not fnmatch.fnmatch(f.split("/")[-1], parsed.exclude)
-        ]
-    if parsed.exclude_dir:
-        files_to_search = [
-            (f, from_listing)
-            for f, from_listing in files_to_search
-            if not any(
-                fnmatch.fnmatch(part, parsed.exclude_dir) for part in f.split("/")[:-1]
-            )
-        ]
+    # Keep a file if it matches any requested include and no exclusion.
+    def keep(path: str) -> bool:
+        name = posixpath.basename(path)
+        if parsed.include and not any(fnmatch.fnmatch(name, p) for p in parsed.include):
+            return False
+        if any(fnmatch.fnmatch(name, p) for p in parsed.exclude):
+            return False
+        if not parsed.exclude_dir:
+            return True
+        return not any(
+            fnmatch.fnmatch(part, p)
+            for part in path.split("/")[:-1]
+            for p in parsed.exclude_dir
+        )
+
+    if parsed.include or parsed.exclude or parsed.exclude_dir:
+        files_to_search = [entry for entry in files_to_search if keep(entry[0])]
 
     reads = _read_files(fs, files_to_search)
     if parsed.recursive or not any(from_listing for _, from_listing in files_to_search):

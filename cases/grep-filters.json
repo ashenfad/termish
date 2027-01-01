@@ -1,0 +1,39 @@
+[
+  {
+    "name": "repeated includes accept either basename in either order",
+    "files": { "/app/a.js": "hit\n", "/app/src/b.ts": "hit\n", "/app/c.md": "hit\n" },
+    "script": "grep -rl hit /app --include='*.js' --include='*.ts' | sort\ngrep -rl --include '*.ts' hit --include '*.js' /app | sort",
+    "stdout": "/app/a.js\n/app/src/b.ts\n/app/a.js\n/app/src/b.ts\n"
+  },
+  {
+    "name": "overlapping and duplicate includes read a file once",
+    "files": { "/a.ts": "hit\n", "/b.js": "hit\n" },
+    "script": "grep --include='a.*' --include='*.ts' --include='*.ts' hit a.ts b.js",
+    "stdout": "hit\n"
+  },
+  {
+    "name": "repeated excludes reject either basename in either order",
+    "files": { "/app/a.js": "hit\n", "/app/b.ts": "hit\n", "/app/c.md": "hit\n" },
+    "script": "grep -rl hit /app --exclude='*.js' --exclude='*.ts'\ngrep -rl --exclude '*.ts' hit /app --exclude '*.js'",
+    "stdout": "/app/c.md\n/app/c.md\n"
+  },
+  {
+    "name": "directory excludes match any ancestor but leave like-named files alone",
+    "files": { "/app/generated/a.js": "hit\n", "/app/src/vendor-v1/b.js": "hit\n", "/app/src/generated": "hit\n" },
+    "script": "grep -rl hit /app --exclude-dir=generated --exclude-dir='vendor-*'\ngrep -rl --exclude-dir 'vendor-*' --exclude-dir generated hit /app",
+    "stdout": "/app/src/generated\n/app/src/generated\n"
+  },
+  {
+    "name": "exclusions still take precedence when file filters are mixed",
+    "files": { "/app/a.ts": "hit\n", "/app/b.js": "hit\n", "/app/b.test.js": "hit\n", "/app/a.test.ts": "hit\n", "/app/c.md": "hit\n" },
+    "script": "grep -rl --exclude='*.test.ts' --include='*.ts' --exclude='*.test.js' --include='*.js' hit /app | sort",
+    "stdout": "/app/a.ts\n/app/b.js\n"
+  },
+  {
+    "name": "no files left after filtering exits one without a diagnostic",
+    "files": { "/app/a.ts": "hit\n", "/app/b.js": "hit\n" },
+    "script": "grep -r hit /app --exclude='*.ts' --exclude='*.js'",
+    "stdout": "",
+    "exitCode": 1
+  }
+]
